@@ -66,7 +66,34 @@ export type OrderView = {
     status: PaymentStatus;
     providerOrderId: string | null;
     providerPaymentId: string | null;
+    attemptNumber: number;
+    method: string | null;
+    amountRefundedPaise: number;
+    failureCode: string | null;
   } | null;
+  /** Every provider attempt, oldest first, for admin payment history. */
+  payments: Array<{
+    id: string;
+    attemptNumber: number;
+    amountPaise: number;
+    status: PaymentStatus;
+    providerOrderId: string | null;
+    providerPaymentId: string | null;
+    method: string | null;
+    amountRefundedPaise: number;
+    failureCode: string | null;
+    createdAt: string;
+  }>;
+  refunds: Array<{
+    id: string;
+    providerRefundId: string;
+    amountPaise: number;
+    currency: string;
+    status: "PENDING" | "PROCESSED" | "FAILED";
+    reason: string | null;
+    createdAt: string;
+    processedAt: string | null;
+  }>;
 };
 
 export type CheckoutSummary = {
@@ -147,11 +174,27 @@ type OrderWithRelations = {
     lineTotalPaise: number;
   }>;
   payments: Array<{
+    id: string;
     provider: PaymentProvider;
     status: PaymentStatus;
+    amountPaise: number;
     providerOrderId: string | null;
     providerPaymentId: string | null;
+    attemptNumber: number;
+    providerMethod: string | null;
+    amountRefundedPaise: number;
+    failureCode: string | null;
     createdAt: Date;
+  }>;
+  refunds?: Array<{
+    id: string;
+    providerRefundId: string;
+    amountPaise: number;
+    currency: string;
+    status: "PENDING" | "PROCESSED" | "FAILED";
+    reason: string | null;
+    createdAt: Date;
+    processedAt: Date | null;
   }>;
 };
 
@@ -207,14 +250,43 @@ export function toOrderView(order: OrderWithRelations): OrderView {
           status: payment.status,
           providerOrderId: payment.providerOrderId,
           providerPaymentId: payment.providerPaymentId,
+          attemptNumber: payment.attemptNumber,
+          method: payment.providerMethod,
+          amountRefundedPaise: payment.amountRefundedPaise,
+          failureCode: payment.failureCode,
         }
       : null,
+    payments: [...order.payments]
+      .sort((a, b) => a.attemptNumber - b.attemptNumber)
+      .map((attempt) => ({
+        id: attempt.id,
+        attemptNumber: attempt.attemptNumber,
+        amountPaise: attempt.amountPaise,
+        status: attempt.status,
+        providerOrderId: attempt.providerOrderId,
+        providerPaymentId: attempt.providerPaymentId,
+        method: attempt.providerMethod,
+        amountRefundedPaise: attempt.amountRefundedPaise,
+        failureCode: attempt.failureCode,
+        createdAt: toIso(attempt.createdAt),
+      })),
+    refunds: (order.refunds ?? []).map((refund) => ({
+      id: refund.id,
+      providerRefundId: refund.providerRefundId,
+      amountPaise: refund.amountPaise,
+      currency: refund.currency,
+      status: refund.status,
+      reason: refund.reason,
+      createdAt: toIso(refund.createdAt),
+      processedAt: refund.processedAt ? toIso(refund.processedAt) : null,
+    })),
   };
 }
 
 const orderInclude = {
   items: { orderBy: { id: "asc" } },
   payments: { orderBy: { createdAt: "desc" } },
+  refunds: { orderBy: { createdAt: "desc" } },
 } as const;
 
 function cartIssues(cart: Awaited<ReturnType<typeof getCartView>>): string[] {
@@ -434,9 +506,12 @@ export async function createOrderRecord(input: {
               create: {
                 id: randomUUID(),
                 provider: paymentMethod,
-                status: "PENDING",
+                // Online orders start as an unconfirmed attempt; COD is a
+                // payment due on delivery.
+                status: paymentMethod === "RAZORPAY" ? "CREATED" : "PENDING",
                 amountPaise: totals.totalPaise,
                 currency: "INR",
+                attemptNumber: 1,
                 providerOrderId: input.razorpayOrderId ?? null,
               },
             },
@@ -576,11 +651,30 @@ const orderWithRelationsSelect = {
   },
   payments: {
     select: {
+      id: true,
       provider: true,
       status: true,
+      amountPaise: true,
       providerOrderId: true,
       providerPaymentId: true,
+      attemptNumber: true,
+      providerMethod: true,
+      amountRefundedPaise: true,
+      failureCode: true,
       createdAt: true,
+    },
+    orderBy: { createdAt: "desc" },
+  },
+  refunds: {
+    select: {
+      id: true,
+      providerRefundId: true,
+      amountPaise: true,
+      currency: true,
+      status: true,
+      reason: true,
+      createdAt: true,
+      processedAt: true,
     },
     orderBy: { createdAt: "desc" },
   },
@@ -733,8 +827,12 @@ export async function findPaymentByProviderOrder(providerOrderId: string): Promi
   orderId: string;
   status: PaymentStatus;
   amountPaise: number;
+  amountRefundedPaise: number;
   currency: string;
   provider: PaymentProvider;
+  attemptNumber: number;
+  providerPaymentId: string | null;
+  providerMethod: string | null;
   order: { id: string; status: OrderStatus; paymentStatus: PaymentStatus };
 } | null> {
   const payment = await getPrismaClient().payment.findFirst({
@@ -745,28 +843,106 @@ export async function findPaymentByProviderOrder(providerOrderId: string): Promi
       orderId: true,
       status: true,
       amountPaise: true,
+      amountRefundedPaise: true,
       currency: true,
       provider: true,
+      attemptNumber: true,
+      providerPaymentId: true,
+      providerMethod: true,
       order: { select: { id: true, status: true, paymentStatus: true } },
     },
   });
   return payment ?? null;
 }
 
+export async function findPaymentByProviderPaymentId(providerPaymentId: string): Promise<{
+  id: string;
+  orderId: string;
+  status: PaymentStatus;
+  amountPaise: number;
+  amountRefundedPaise: number;
+  currency: string;
+  providerPaymentId: string | null;
+} | null> {
+  const payment = await getPrismaClient().payment.findUnique({
+    where: { providerPaymentId },
+    select: {
+      id: true,
+      orderId: true,
+      status: true,
+      amountPaise: true,
+      amountRefundedPaise: true,
+      currency: true,
+      providerPaymentId: true,
+    },
+  });
+  return payment ?? null;
+}
+
 /**
- * Marks an online payment as PAID after the caller has verified the provider
- * signature (or a verified webhook). Safe to call repeatedly: an already-paid
- * payment is returned unchanged instead of crediting anything twice.
+ * Records a verified `payment.authorized` event. An authorization is not a
+ * capture, so the order deliberately stays unpaid until capture or order.paid.
+ */
+export async function markOnlinePaymentAuthorized(input: {
+  providerOrderId: string;
+  providerPaymentId: string;
+  providerMethod?: string | null;
+}): Promise<void> {
+  await getPrismaClient().$transaction(async (tx) => {
+    const payment = await tx.payment.findFirst({
+      where: { providerOrderId: input.providerOrderId },
+      select: { id: true, orderId: true, status: true, providerPaymentId: true },
+    });
+    if (!payment) return;
+    if (["CAPTURED", "REFUNDED", "PARTIALLY_REFUNDED"].includes(payment.status)) return;
+
+    const ownedByAnotherAttempt =
+      payment.providerPaymentId && payment.providerPaymentId !== input.providerPaymentId;
+    await tx.payment.update({
+      where: { id: payment.id },
+      data: {
+        status: "AUTHORIZED",
+        authorizedAt: new Date(),
+        ...(input.providerMethod ? { providerMethod: input.providerMethod } : {}),
+        ...(!ownedByAnotherAttempt ? { providerPaymentId: input.providerPaymentId } : {}),
+      },
+    });
+
+    // The order summary reflects the hold so the retry button disappears while
+    // the capture is in flight. Fulfilment status stays PENDING.
+    await tx.order.updateMany({
+      where: {
+        id: payment.orderId,
+        paymentStatus: { in: ["PENDING", "CREATED"] },
+      },
+      data: { paymentStatus: "AUTHORIZED" },
+    });
+  });
+}
+
+/**
+ * Marks an online payment as CAPTURED after the caller has verified the
+ * provider signature (or a verified webhook). Safe to call repeatedly: an
+ * already-captured payment is returned unchanged instead of crediting twice.
+ * A second, distinct capture for the same order is still recorded so an admin
+ * can refund it, but the order is only ever confirmed once.
  */
 export async function markOnlinePaymentPaid(input: {
   providerOrderId: string;
   providerPaymentId: string;
-}): Promise<{ order: OrderView; alreadyPaid: boolean }> {
+  providerMethod?: string | null;
+  signatureVerified?: boolean;
+}): Promise<{ order: OrderView; alreadyPaid: boolean; duplicateCapture: boolean }> {
   const prisma = getPrismaClient();
   const result = await prisma.$transaction(async (tx) => {
     const payment = await tx.payment.findFirst({
       where: { providerOrderId: input.providerOrderId },
-      select: { id: true, orderId: true, status: true, providerPaymentId: true },
+      select: {
+        id: true,
+        orderId: true,
+        status: true,
+        providerPaymentId: true,
+      },
     });
     if (!payment) throw new CommerceError(404, "Payment not found.", "payment_missing");
 
@@ -777,20 +953,67 @@ export async function markOnlinePaymentPaid(input: {
     const row = order[0];
     if (!row) throw new CommerceError(404, "Order not found.", "order_missing");
 
-    if (payment.status === "PAID" && row.payment_status === "PAID") {
-      return { orderId: payment.orderId, alreadyPaid: true };
+    const alreadyCapturedThisAttempt =
+      ["CAPTURED", "REFUNDED", "PARTIALLY_REFUNDED"].includes(payment.status) &&
+      payment.providerPaymentId === input.providerPaymentId;
+    if (alreadyCapturedThisAttempt && row.payment_status === "PAID") {
+      return { orderId: payment.orderId, alreadyPaid: true, duplicateCapture: false };
     }
 
-    if (payment.providerPaymentId && payment.providerPaymentId !== input.providerPaymentId) {
-      throw new CommerceError(409, "This payment was already settled.", "payment_conflict");
+    // Has this provider payment already been recorded on another attempt?
+    const existing = await tx.payment.findUnique({
+      where: { providerPaymentId: input.providerPaymentId },
+      select: { id: true, orderId: true },
+    });
+    if (existing && existing.orderId !== payment.orderId) {
+      throw new CommerceError(409, "This payment belongs to another order.", "payment_conflict");
+    }
+
+    if (existing && existing.id !== payment.id) {
+      // Duplicate capture for the same order (for example a retry that was
+      // paid twice). Record nothing new on this attempt; the order is settled.
+      if (row.payment_status !== "PAID") {
+        await tx.order.update({
+          where: { id: payment.orderId },
+          data: {
+            paymentStatus: "PAID",
+            ...(row.status === "PENDING" ? { status: "CONFIRMED" as const } : {}),
+          },
+        });
+      }
+      return { orderId: payment.orderId, alreadyPaid: true, duplicateCapture: true };
+    }
+
+    if (row.payment_status === "PAID") {
+      // Another payment already settled this order. Capture this attempt too
+      // so the money can be refunded, but do not change the order state.
+      await tx.payment.update({
+        where: { id: payment.id },
+        data: {
+          status: "CAPTURED",
+          providerPaymentId: input.providerPaymentId,
+          capturedAt: new Date(),
+          signatureVerified: input.signatureVerified ?? false,
+          ...(input.providerMethod ? { providerMethod: input.providerMethod } : {}),
+          failureCode: null,
+          failureDescription: null,
+        },
+      });
+      return { orderId: payment.orderId, alreadyPaid: true, duplicateCapture: true };
     }
 
     await tx.payment.update({
       where: { id: payment.id },
       data: {
-        status: "PAID",
+        status: "CAPTURED",
         providerPaymentId: input.providerPaymentId,
         providerOrderId: input.providerOrderId,
+        capturedAt: new Date(),
+        signatureVerified: input.signatureVerified ?? false,
+        ...(input.providerMethod ? { providerMethod: input.providerMethod } : {}),
+        failureCode: null,
+        failureDescription: null,
+        failedAt: null,
       },
     });
 
@@ -800,55 +1023,114 @@ export async function markOnlinePaymentPaid(input: {
     if (row.status === "PENDING") orderUpdate.status = "CONFIRMED";
     await tx.order.update({ where: { id: payment.orderId }, data: orderUpdate });
 
-    return { orderId: payment.orderId, alreadyPaid: false };
+    return { orderId: payment.orderId, alreadyPaid: false, duplicateCapture: false };
   });
 
   const order = await getOrderForAdmin(result.orderId);
   if (!order) throw new CommerceError(404, "Order not found.", "order_missing");
-  return { order, alreadyPaid: result.alreadyPaid };
+  return { order, alreadyPaid: result.alreadyPaid, duplicateCapture: result.duplicateCapture };
 }
 
 /**
- * Records a failed or cancelled payment. Stock reserved for the order is put
- * back once, and the order is cancelled if it has not progressed.
+ * Records a failed or abandoned payment attempt. The order deliberately stays
+ * PENDING with its stock reserved so the customer can retry from My Orders.
+ * Stock is released later if the order is cancelled or expires.
  */
 export async function markOnlinePaymentFailed(input: {
   providerOrderId: string;
   providerPaymentId?: string;
+  failureCode?: string | null;
+  failureDescription?: string | null;
 }): Promise<void> {
   const prisma = getPrismaClient();
   await prisma.$transaction(async (tx) => {
     const payment = await tx.payment.findFirst({
       where: { providerOrderId: input.providerOrderId },
-      select: { id: true, orderId: true, status: true },
+      select: { id: true, orderId: true, status: true, providerPaymentId: true },
     });
     if (!payment) return;
-    if (payment.status === "PAID") return;
+    if (["CAPTURED", "REFUNDED", "PARTIALLY_REFUNDED"].includes(payment.status)) return;
+
+    const rows = await tx.$queryRaw<Array<{ payment_status: string }>>`
+      select payment_status::text as payment_status from public.orders
+      where id = ${payment.orderId}::uuid for update
+    `;
+    if (rows[0]?.payment_status === "PAID") return;
+
+    // Do not steal a provider payment id recorded on a different attempt.
+    const ownedByAnotherAttempt =
+      payment.providerPaymentId &&
+      input.providerPaymentId &&
+      payment.providerPaymentId !== input.providerPaymentId;
 
     await tx.payment.update({
       where: { id: payment.id },
       data: {
         status: "FAILED",
-        ...(input.providerPaymentId ? { providerPaymentId: input.providerPaymentId } : {}),
+        failedAt: new Date(),
+        failureCode: input.failureCode ?? null,
+        failureDescription: input.failureDescription ?? null,
+        ...(input.providerPaymentId && !ownedByAnotherAttempt
+          ? { providerPaymentId: input.providerPaymentId }
+          : {}),
       },
     });
 
-    const rows = await tx.$queryRaw<Array<{ status: string }>>`
-      select status::text as status from public.orders
-      where id = ${payment.orderId}::uuid for update
-    `;
-    const current = rows[0]?.status as OrderStatus | undefined;
-    if (current && CANCELLABLE.includes(current)) {
-      await tx.order.update({
-        where: { id: payment.orderId },
-        data: { status: "CANCELLED", paymentStatus: "FAILED" },
-      });
-      await restoreStock(tx, payment.orderId);
-    } else {
-      await tx.order.update({
-        where: { id: payment.orderId },
-        data: { paymentStatus: "FAILED" },
+    // If this attempt was the only authorization, the summary must fall back
+    // to PENDING so the customer can retry instead of waiting forever.
+    const stillActive = await tx.payment.count({
+      where: {
+        orderId: payment.orderId,
+        id: { not: payment.id },
+        status: { in: ["AUTHORIZED", "CAPTURED", "PARTIALLY_REFUNDED", "REFUNDED"] },
+      },
+    });
+    if (stillActive === 0) {
+      await tx.order.updateMany({
+        where: { id: payment.orderId, paymentStatus: "AUTHORIZED" },
+        data: { paymentStatus: "PENDING" },
       });
     }
+  });
+}
+
+/**
+ * Cancels abandoned online orders and releases their reserved stock. Called
+ * before a new online checkout and from the protected cron route.
+ */
+export async function expireStaleOnlineOrders(input?: {
+  maxAgeMinutes?: number;
+}): Promise<number> {
+  const maxAgeMinutes = Math.max(5, Math.min(input?.maxAgeMinutes ?? 60, 24 * 60));
+  const prisma = getPrismaClient();
+  return prisma.$transaction(async (tx) => {
+    const rows = await tx.$queryRaw<Array<{ id: string }>>`
+      select id from public.orders
+      where status = 'PENDING'
+        and payment_status = 'PENDING'
+        and payment_method = 'RAZORPAY'
+        and placed_at < now() - (${maxAgeMinutes} * interval '1 minute')
+      for update skip locked
+    `;
+    for (const row of rows) {
+      await tx.order.update({
+        where: { id: row.id },
+        data: { status: "CANCELLED" },
+      });
+      await tx.payment.updateMany({
+        where: {
+          orderId: row.id,
+          status: { in: ["CREATED", "AUTHORIZED"] },
+        },
+        data: {
+          status: "FAILED",
+          failedAt: new Date(),
+          failureCode: "payment_expired",
+          failureDescription: "The payment window expired before capture.",
+        },
+      });
+      await restoreStock(tx, row.id);
+    }
+    return rows.length;
   });
 }

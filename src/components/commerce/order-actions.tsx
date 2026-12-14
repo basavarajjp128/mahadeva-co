@@ -16,9 +16,16 @@ function loadRazorpay(): Promise<boolean> {
       resolve(true);
       return;
     }
+    const existing = document.querySelector<HTMLScriptElement>("script[data-razorpay]");
+    if (existing) {
+      existing.addEventListener("load", () => resolve(true), { once: true });
+      existing.addEventListener("error", () => resolve(false), { once: true });
+      return;
+    }
     const script = document.createElement("script");
     script.src = "https://checkout.razorpay.com/v1/checkout.js";
     script.async = true;
+    script.dataset.razorpay = "true";
     script.onload = () => resolve(true);
     script.onerror = () => resolve(false);
     document.body.appendChild(script);
@@ -30,17 +37,21 @@ export function OrderActions({
   orderNumber,
   canCancel,
   canPay,
+  canSync,
   amountLabel,
+  customer,
 }: {
   orderId: string;
   orderNumber: string;
   canCancel: boolean;
   canPay: boolean;
+  canSync: boolean;
   amountLabel: string;
+  customer?: { name: string; email: string; phone?: string | null };
 }) {
   const router = useRouter();
   const toast = useCommerceToast();
-  const [busy, setBusy] = useState<"cancel" | "pay" | null>(null);
+  const [busy, setBusy] = useState<"cancel" | "pay" | "sync" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function cancelOrder() {
@@ -60,6 +71,31 @@ export function OrderActions({
     } finally {
       setBusy(null);
     }
+  }
+
+  async function verifyPayment(result: RazorpayResponse) {
+    const verified = await fetch("/api/checkout/verify/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        orderId,
+        razorpayOrderId: result.razorpay_order_id,
+        razorpayPaymentId: result.razorpay_payment_id,
+        razorpaySignature: result.razorpay_signature,
+      }),
+    });
+    const verifiedBody = (await verified.json().catch(() => null)) as
+      | { verified?: boolean; needsRefund?: boolean; error?: string }
+      | null;
+    if (!verified.ok || !verifiedBody?.verified) {
+      throw new Error(verifiedBody?.error ?? "Payment could not be verified.");
+    }
+    if (verifiedBody.needsRefund) {
+      toast("Payment received, but the order was already cancelled. Our team will refund it.");
+    } else {
+      toast("Payment verified. Your order is confirmed.");
+    }
+    router.refresh();
   }
 
   async function payNow() {
@@ -84,7 +120,11 @@ export function OrderActions({
       }
       const loaded = await loadRazorpay();
       const Razorpay = window.Razorpay;
-      if (!loaded || !Razorpay) throw new Error("The payment window could not load.");
+      if (!loaded || !Razorpay) {
+        throw new Error(
+          "The payment window could not load. Check your connection and try again.",
+        );
+      }
 
       const checkout = new Razorpay({
         key: body.payment.keyId,
@@ -93,48 +133,36 @@ export function OrderActions({
         order_id: body.payment.providerOrderId,
         name: body.payment.businessName,
         description: `Order ${orderNumber}`,
+        ...(customer
+          ? {
+              prefill: {
+                name: customer.name,
+                email: customer.email,
+                ...(customer.phone ? { contact: customer.phone } : {}),
+              },
+            }
+          : {}),
         theme: { color: "#1b5e20" },
         handler: (result: unknown) => {
-          void (async () => {
-            try {
-              const verified = await fetch("/api/checkout/verify/", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  orderId,
-                  razorpayOrderId: (result as RazorpayResponse).razorpay_order_id,
-                  razorpayPaymentId: (result as RazorpayResponse).razorpay_payment_id,
-                  razorpaySignature: (result as RazorpayResponse).razorpay_signature,
-                }),
-              });
-              const verifiedBody = (await verified.json().catch(() => null)) as
-                | { verified?: boolean; error?: string }
-                | null;
-              if (!verified.ok || !verifiedBody?.verified) {
-                throw new Error(verifiedBody?.error ?? "Payment could not be verified.");
-              }
-              toast("Payment verified.");
-              router.refresh();
-            } catch (caught) {
+          void verifyPayment(result as RazorpayResponse)
+            .catch((caught: unknown) => {
               const message =
                 caught instanceof Error ? caught.message : "Payment could not be verified.";
               setError(message);
               toast(message, "error");
-            } finally {
-              setBusy(null);
-            }
-          })();
+            })
+            .finally(() => setBusy(null));
         },
         modal: {
           ondismiss: () => {
             setBusy(null);
-            setError("Payment was not completed. You can try again.");
+            setError("Payment was not completed. Your order is still pending — try again.");
           },
         },
       });
       checkout.on("payment.failed", () => {
         setBusy(null);
-        setError("The payment did not go through. You can try again.");
+        setError("The payment did not go through. No money was taken — you can try again.");
       });
       checkout.open();
     } catch (caught) {
@@ -145,7 +173,30 @@ export function OrderActions({
     }
   }
 
-  if (!canCancel && !canPay) return null;
+  async function checkStatus() {
+    setBusy("sync");
+    setError(null);
+    try {
+      const response = await fetch(`/api/orders/${orderId}/sync-payment/`, { method: "POST" });
+      const body = (await response.json().catch(() => null)) as
+        | { recovered?: boolean; message?: string; error?: string }
+        | null;
+      if (!response.ok) {
+        throw new Error(body?.error ?? "Payment status could not be checked.");
+      }
+      toast(body?.message ?? "Payment status checked.");
+      router.refresh();
+    } catch (caught) {
+      const message =
+        caught instanceof Error ? caught.message : "Payment status could not be checked.";
+      setError(message);
+      toast(message, "error");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (!canCancel && !canPay && !canSync) return null;
 
   return (
     <div className="order-actions">
@@ -157,6 +208,16 @@ export function OrderActions({
           type="button"
         >
           {busy === "pay" ? "Opening payment…" : `Pay ${amountLabel}`}
+        </button>
+      ) : null}
+      {canSync ? (
+        <button
+          className="button button--secondary"
+          disabled={busy !== null}
+          onClick={() => void checkStatus()}
+          type="button"
+        >
+          {busy === "sync" ? "Checking with Razorpay…" : "Check payment status"}
         </button>
       ) : null}
       {canCancel ? (

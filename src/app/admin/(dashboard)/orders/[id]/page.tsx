@@ -3,6 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
+  createRefundAction,
   updateOrderStatusAction,
   updateOrderTrackingAction,
 } from "@/app/admin/(dashboard)/orders/actions";
@@ -46,6 +47,21 @@ export default async function AdminOrderDetailPage({
     ["PENDING", "CONFIRMED", "PROCESSING", "SHIPPED", "DELIVERED", "CANCELLED", "RETURNED"] as const
   ).filter((status) => status === order.status || canTransition(order.status, status));
 
+  // Refundable payments are captured attempts. Pending refunds already reserve
+  // part of the balance, so the form never offers more than Razorpay allows.
+  const refundablePayment =
+    order.payments.find(
+      (payment) =>
+        Boolean(payment.providerPaymentId) &&
+        ["CAPTURED", "PARTIALLY_REFUNDED"].includes(payment.status),
+    ) ?? null;
+  const requestedRefundsPaise = order.refunds
+    .filter((refund) => refund.status !== "FAILED")
+    .reduce((total, refund) => total + refund.amountPaise, 0);
+  const remainingRefundablePaise = refundablePayment
+    ? Math.max(0, refundablePayment.amountPaise - requestedRefundsPaise)
+    : 0;
+
   return (
     <>
       <AdminPageHeader
@@ -62,7 +78,11 @@ export default async function AdminOrderDetailPage({
       {error ? <AdminAlert variant="error">{error}</AdminAlert> : null}
       {saved ? (
         <AdminAlert variant="success">
-          {saved === "tracking" ? "Tracking details saved." : "Order status updated."}
+          {saved === "tracking"
+            ? "Tracking details saved."
+            : saved === "refund"
+              ? "Refund requested from Razorpay."
+              : "Order status updated."}
         </AdminAlert>
       ) : null}
 
@@ -214,7 +234,95 @@ export default async function AdminOrderDetailPage({
                   <dd className="admin-table__sub">{order.payment.providerPaymentId}</dd>
                 </div>
               ) : null}
+              <div>
+                <dt>Attempts</dt>
+                <dd>{order.payments.length}</dd>
+              </div>
             </dl>
+
+            {order.payments.length > 1 ? (
+              <ul className="admin-order-refunds">
+                {order.payments.map((payment) => (
+                  <li key={`${payment.attemptNumber}-${payment.providerOrderId ?? "local"}`}>
+                    <span>
+                      Attempt {payment.attemptNumber} · {paymentStatusLabels[payment.status]}
+                    </span>
+                    <span className="admin-table__sub">
+                      {payment.providerPaymentId ?? payment.failureCode ?? "No provider reference"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </section>
+
+          <section className="admin-card">
+            <h2>Refunds</h2>
+            {order.refunds.length === 0 ? (
+              <p className="admin-table__sub">No refunds have been requested for this order.</p>
+            ) : (
+              <ul className="admin-order-refunds">
+                {order.refunds.map((refund) => (
+                  <li key={refund.id}>
+                    <span>
+                      {formatPaise(refund.amountPaise)} · {refund.status}
+                    </span>
+                    <span className="admin-table__sub">
+                      {formatOrderDate(refund.createdAt)}
+                      {refund.reason ? ` · ${refund.reason}` : ""}
+                    </span>
+                    <span className="admin-table__sub">{refund.providerRefundId}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {refundablePayment ? (
+              remainingRefundablePaise > 0 ? (
+                <form
+                  action={createRefundAction.bind(null, refundablePayment.id, order.id)}
+                  className="admin-form"
+                >
+                  <p className="admin-field__hint">
+                    Refundable balance: {formatPaise(remainingRefundablePaise)}. Leave the amount
+                    blank for a full refund.
+                  </p>
+                  <label className="admin-field">
+                    <span className="admin-field__label">Amount (₹)</span>
+                    <input
+                      className="admin-input"
+                      inputMode="decimal"
+                      maxLength={16}
+                      name="amount"
+                      placeholder={(remainingRefundablePaise / 100).toFixed(2)}
+                      type="text"
+                    />
+                  </label>
+                  <label className="admin-field">
+                    <span className="admin-field__label">Reason (optional)</span>
+                    <input
+                      className="admin-input"
+                      maxLength={500}
+                      name="reason"
+                      placeholder="Customer request, damaged goods…"
+                      type="text"
+                    />
+                  </label>
+                  <p className="admin-field__hint">
+                    Refunds are created through Razorpay and confirmed by webhook or status sync.
+                  </p>
+                  <button className="admin-btn admin-btn--primary" type="submit">
+                    Refund payment
+                  </button>
+                </form>
+              ) : (
+                <p className="admin-table__sub">This payment is fully refunded.</p>
+              )
+            ) : (
+              <p className="admin-table__sub">
+                Only captured Razorpay payments can be refunded from this screen.
+              </p>
+            )}
           </section>
 
           <section className="admin-card">

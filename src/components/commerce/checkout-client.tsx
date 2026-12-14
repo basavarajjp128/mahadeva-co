@@ -147,6 +147,11 @@ export function CheckoutClient({
       order_id: body.payment.providerOrderId,
       name: body.payment.businessName,
       description: body.payment.description,
+      prefill: {
+        name: summary.customer.fullName,
+        email: summary.customer.email,
+        ...(summary.customer.phone ? { contact: summary.customer.phone } : {}),
+      },
       theme: { color: "#1b5e20" },
       handler: (result: unknown) => {
         void verifyPayment(orderId, result as RazorpayResponse)
@@ -170,10 +175,16 @@ export function CheckoutClient({
       },
     });
 
-    checkout.on("payment.failed", () => {
+    checkout.on("payment.failed", (response: unknown) => {
       setBusy(false);
+      const description =
+        typeof response === "object" && response && "error" in response
+          ? (response as { error?: { description?: string } }).error?.description
+          : undefined;
       setNotice(
-        "The payment did not go through. Your order is pending and you can retry from My Orders.",
+        description
+          ? `${description} Your order is pending — you can retry from My Orders.`
+          : "The payment did not go through. Your order is pending and you can retry from My Orders.",
       );
     });
 

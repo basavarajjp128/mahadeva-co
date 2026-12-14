@@ -11,6 +11,9 @@ export const orderStatusLabels: Record<OrderStatus, string> = {
 };
 
 export const paymentStatusLabels: Record<PaymentStatus, string> = {
+  CREATED: "Payment started",
+  AUTHORIZED: "Payment authorized",
+  CAPTURED: "Payment captured",
   PENDING: "Payment pending",
   PAID: "Paid",
   FAILED: "Payment failed",

@@ -10,6 +10,11 @@ import { getPrismaClient } from "@/server/prisma";
 import { createRazorpayClient } from "@/server/razorpay";
 import { verifyRazorpayPaymentSignature } from "@/server/payment-signature";
 import { transitionAttemptState, type AttemptState } from "@/server/payment-state";
+import { getCurrentCustomer } from "@/server/customer-auth";
+import { CommerceError } from "@/server/commerce/cart";
+import { findPaymentByProviderOrder } from "@/server/commerce/orders";
+import { confirmAndCaptureCommercePayment } from "@/server/commerce/payments";
+import { consumeCommerceRateLimit } from "@/server/payment-rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -53,6 +58,51 @@ export async function POST(request: Request): Promise<Response> {
     })
   ) {
     return paymentError(400, "This payment result could not be verified.");
+  }
+
+  // Cart/checkout orders share this Razorpay account. When the provider order
+  // belongs to a commerce payment, settle it here with the same ownership,
+  // amount and idempotency checks as the checkout verification route instead
+  // of falling through to the legacy single-product reconciliation.
+  try {
+    const commercePayment = await findPaymentByProviderOrder(input.razorpay_order_id);
+    if (commercePayment) {
+      const customer = await getCurrentCustomer();
+      if (!customer) return paymentError(401, "Sign in to verify this payment.");
+
+      const limit = await consumeCommerceRateLimit({
+        request,
+        config,
+        scope: "verify",
+        subject: customer.id,
+      });
+      if (limit !== "allowed") {
+        return paymentError(
+          limit === "limited" ? 429 : 503,
+          "Payment verification is temporarily unavailable. Please try again shortly.",
+        );
+      }
+
+      const result = await confirmAndCaptureCommercePayment({
+        customerId: customer.id,
+        providerOrderId: input.razorpay_order_id,
+        providerPaymentId: input.razorpay_payment_id,
+      });
+      return paymentSuccess({
+        verified: true,
+        orderId: result.order.id,
+        alreadyPaid: result.alreadyPaid,
+        message: "Payment verified with Razorpay.",
+      });
+    }
+  } catch (error) {
+    if (error instanceof CommerceError) {
+      return paymentError(error.status, error.message);
+    }
+    return paymentError(
+      503,
+      "Payment verification is temporarily unavailable. Please contact the business before retrying.",
+    );
   }
 
   try {

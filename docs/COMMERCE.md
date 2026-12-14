@@ -46,12 +46,19 @@ safe to re-run on the existing database).
 | `addresses` | Saved delivery addresses | index on `customer_id`; cascades from customer |
 | `orders` | Order header with snapshots | `id` uuid PK, unique `order_number`, unique `idempotency_key`; indexes `(customer_id, placed_at)` and `(status, placed_at)`; customer FK is `ON DELETE SET NULL` |
 | `order_items` | Item snapshots | index on `order_id`; cascades from order, product FK `ON DELETE SET NULL` |
-| `payments` | Provider payment state | unique `provider_payment_id`, indexes on `order_id` and `provider_order_id`; cascades from order |
+| `payments` | One row per payment attempt | unique `provider_payment_id`, unique `(order_id, attempt_number)`, indexes on `order_id` and `provider_order_id`; cascades from order |
+| `refunds` | Refund history per payment | unique `provider_refund_id`, optional unique `idempotency_key`, indexes `(payment_id, status)` and `(order_id, created_at)`; cascades from payment and order |
+| `"WebhookEvent"` | Verified-provider-event ledger | unique `provider_event_id`, index `(processing_status, received_at)` |
 
 Enums: `OrderStatus` (`PENDING`, `CONFIRMED`, `PROCESSING`, `SHIPPED`,
-`DELIVERED`, `CANCELLED`, `RETURNED`), `PaymentStatus` (`PENDING`, `PAID`,
-`FAILED`, `REFUNDED`, `PARTIALLY_REFUNDED`) and `PaymentProvider` (`COD`,
-`RAZORPAY`).
+`DELIVERED`, `CANCELLED`, `RETURNED`), `PaymentStatus` (`CREATED`,
+`AUTHORIZED`, `CAPTURED`, `PENDING`, `PAID`, `FAILED`, `REFUNDED`,
+`PARTIALLY_REFUNDED`), `RefundStatus` (`PENDING`, `PROCESSED`, `FAILED`),
+`WebhookProcessingStatus` (`RECEIVED`, `PROCESSED`, `FAILED`) and
+`PaymentProvider` (`COD`, `RAZORPAY`).
+
+`payments` rows are per attempt, so a retry never overwrites a failed attempt.
+`orders.payment_status` remains the order-level summary that customers see.
 
 Orders snapshot the customer name/email/phone, the full delivery address and
 each item's name, slug, image, unit, quantity, unit price and line total, so
@@ -71,8 +78,10 @@ where product_id = $id and stock_kg >= $qty
 
 If no row is returned the order transaction rolls back with
 `insufficient_stock`, so concurrent checkouts cannot oversell. Stock is
-restored when an order is cancelled or returned, or when a verified online
-payment fails.
+restored when an order is cancelled or returned, and when an abandoned online
+order expires. A failed payment attempt deliberately keeps the reservation so
+the customer can retry without losing the goods; only cancellation or expiry
+releases it.
 
 ## Sessions and authentication
 
@@ -98,14 +107,18 @@ Environment variables:
 | `ADMIN_SESSION_SECRET` | Yes | Admin sessions, and fallback for customer sessions |
 | `CUSTOMER_SESSION_SECRET` | Recommended | Customer sessions and guest-cart signatures (falls back to `ADMIN_SESSION_SECRET`; at least 32 characters) |
 | `APP_ORIGIN` | For online payments | Public origin, for example `https://shop.example.com`; localhost/127.0.0.1 HTTP is accepted for development |
-| `RAZORPAY_KEY_ID` | For online payments | Must match `rzp_test_...` |
+| `RAZORPAY_ENVIRONMENT` | For online payments | `test` (default) or `live`; the key id prefix must match |
+| `RAZORPAY_KEY_ID` | For online payments | Must match `rzp_test_...` or `rzp_live_...` according to `RAZORPAY_ENVIRONMENT` |
 | `RAZORPAY_KEY_SECRET` | For online payments | Razorpay API secret, at least 16 characters |
 | `RAZORPAY_WEBHOOK_SECRET` | For online payments | Webhook signing secret, at least 16 characters |
-| `RATE_LIMIT_HMAC_SECRET` | For online payments | At least 32 characters; used by the existing payment rate limiter |
+| `RATE_LIMIT_HMAC_SECRET` | For online payments | At least 32 characters; used by the payment rate limiter |
+| `CRON_SECRET` | For order expiry | At least 24 characters; bearer token for `/api/cron/expire-payments` |
 
 Online payment is disabled (and the API returns `503 payment_unavailable`)
 unless every variable required by `readServerPaymentEnv()` is present and
-valid. COD remains available.
+valid. A partial configuration fails loudly at startup through
+`src/instrumentation.ts` instead of silently accepting payments that cannot be
+verified. COD remains available.
 
 ## HTTP API
 
@@ -144,7 +157,7 @@ Address body: `fullName`, `phone`, `line1`, `line2?`, `city`, `state`,
 | --- | --- | --- | --- |
 | `GET` | `/api/checkout/` | Customer | — (returns the summary, issues and whether online payment is configured) |
 | `POST` | `/api/checkout/cod/` | Customer | `{ "addressId": uuid, "idempotencyKey": uuid }` |
-| `POST` | `/api/checkout/online/` | Customer | `{ "addressId": uuid, "idempotencyKey": uuid }` |
+| `POST` | `/api/checkout/online/` | Customer | `{ "addressId": uuid, "idempotencyKey": uuid }` (alias of `/api/payments/create-order/`) |
 | `POST` | `/api/checkout/verify/` | Customer | `{ "orderId", "razorpayOrderId", "razorpayPaymentId", "razorpaySignature" }` |
 
 - The server re-validates the customer, address ownership, cart availability,
@@ -153,8 +166,14 @@ Address body: `fullName`, `phone`, `line1`, `line2?`, `city`, `state`,
   second one (also protected by a unique constraint for concurrent retries).
 - Online checkout creates the Razorpay order first, then the database order and
   payment row. If the provider call fails, no order is created.
-- `verify` checks the Razorpay HMAC signature and that the order belongs to the
-  signed-in customer; the client cannot mark a payment successful on its own.
+- `verify` checks the Razorpay HMAC signature, the order ownership and the
+  provider capture state (id, amount, currency) before confirming anything; the
+  client cannot mark a payment successful on its own.
+- `/api/payments/verify/` also exists: it accepts the same signature and
+  dispatches commerce payments to the shared capture path, keeping the legacy
+  single-product flow for its own orders.
+- Checkout, verification, status sync and refunds are rate limited per
+  customer/admin with HMAC-hashed buckets (`rate_limit_buckets`).
 
 ### Orders (customer only)
 
@@ -163,28 +182,56 @@ Address body: `fullName`, `phone`, `line1`, `line2?`, `city`, `state`,
 | `GET` | `/api/orders/` | Only the signed-in customer's orders |
 | `GET` | `/api/orders/:id/` | 404 when the order belongs to someone else |
 | `POST` | `/api/orders/:id/cancel/` | Allowed while `PENDING`, `CONFIRMED` or `PROCESSING`; restores stock |
-| `POST` | `/api/orders/:id/pay/` | Reopens a pending online order's Razorpay order |
+| `POST` | `/api/orders/:id/pay/` | Retry: reuses an unpaid attempt or creates the next attempt |
+| `POST` | `/api/orders/:id/sync-payment/` | Asks Razorpay for captured payments and settles a missed webhook |
 
 ### Webhook
 
 `POST /api/payments/webhook/` is shared with the existing single-product
 checkout. It verifies `x-razorpay-signature` against the exact raw body before
-parsing, then:
+parsing, records the event in the `"WebhookEvent"` ledger, and only then:
 
-- reconciles commerce payments (`payment.captured`, `order.paid`,
-  `payment.failed`) and refunds for orders that match a `payments` row;
+- reconciles commerce payments and refunds for orders that match a `payments`
+  row (`payment.authorized`, `payment.captured`, `payment.failed`, `order.paid`,
+  `refund.created`, `refund.processed`, `refund.failed`);
 - re-fetches a captured payment from Razorpay and checks id/amount/currency/
   status before marking anything paid;
-- falls through to the legacy flow when no commerce payment matches.
+- falls through to the legacy flow when no commerce payment matches, and
+  ignores unrelated events so Razorpay stops retrying them.
 
-Webhook handling is idempotent: a repeated capture returns the already-paid
-order without crediting twice, and amount/currency mismatches are rejected.
+Webhook handling is idempotent: the ledger's unique provider event id makes a
+replayed event a no-op, `RECEIVED`/`FAILED` events are retried, out-of-order
+events cannot double-credit (totals are recomputed from processed refunds), and
+amount/currency mismatches are rejected. `payment.authorized` alone never
+confirms an order — capture or `order.paid` is required.
+
+### Refunds and expiry (admin / infrastructure)
+
+| Method | Path | Auth | Body |
+| --- | --- | --- | --- |
+| `POST` | `/api/payments/refund/:paymentId/` | Admin editor | `{ "amountPaise"?: int, "reason"?: string }` |
+| `GET`/`POST` | `/api/cron/expire-payments/` | `Authorization: Bearer $CRON_SECRET` | — |
+
+Refunds are available from the admin order page as well. Full and partial
+refunds are supported; pending refunds count against the refundable balance
+while the payment row is locked, so concurrent requests cannot over-refund.
+Refund state comes from verified webhooks, with `createRefund` also accepting a
+synchronously `processed` Razorpay response.
+
+The cron endpoint cancels online orders whose payment window expired (default
+120 minutes) and releases their reserved stock.
 
 ## Order lifecycle
 
 - COD orders start as `CONFIRMED` with payment `PENDING`.
-- Online orders start as `PENDING` with payment `PENDING` until a verified
-  capture moves them to `CONFIRMED` / `PAID`.
+- Online orders start as `PENDING` with a `CREATED` payment attempt. A verified
+  capture moves them to `CONFIRMED` / `PAID`; `AUTHORIZED` is shown to the
+  customer but never confirms the order on its own.
+- A failed attempt sets `payment_status = FAILED` while the order stays
+  `PENDING`; the customer can retry from My Orders, which reuses an unfinished
+  attempt or creates attempt N+1 with a fresh Razorpay order.
+- A refund keeps the delivery status untouched and sets the payment summary to
+  `PARTIALLY_REFUNDED` or `REFUNDED`.
 - Admin transitions follow:
   `PENDING → CONFIRMED → PROCESSING → SHIPPED → DELIVERED`, plus
   `CANCELLED` before dispatch and `RETURNED` after delivery. Terminal states
@@ -208,13 +255,15 @@ order without crediting twice, and amount/currency mismatches are rejected.
   `/account/orders/[id]/` adds a status timeline, payment state, snapshot
   address, tracking and cancel/retry-payment actions.
 - `/admin/orders/` lists and filters orders; the detail page updates status,
-  records courier tracking and shows payment details.
+  records courier tracking, shows every payment attempt and issues full or
+  partial Razorpay refunds with history.
 
 ## Local setup and verification
 
 ```sh
-# Apply the idempotent commerce migration to the configured database
+# Apply the idempotent migrations to the configured database (in order)
 psql "$DATABASE_URL" -f prisma/migrations/20261214000000_commerce/migration.sql
+psql "$DATABASE_URL" -f prisma/migrations/20261215000000_razorpay_payments/migration.sql
 npx prisma generate
 npm run dev
 ```
@@ -242,32 +291,33 @@ to pass.
 
 ## Enabling Razorpay (online payments)
 
-1. Create a Razorpay account and generate **test-mode** API keys.
-2. Set `APP_ORIGIN` to the deployed HTTPS origin (or a local HTTP origin on
-   `localhost`/`127.0.0.1`), plus `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`,
-   `RAZORPAY_WEBHOOK_SECRET` and `RATE_LIMIT_HMAC_SECRET`.
-3. In the Razorpay dashboard add a webhook pointing to
-   `${APP_ORIGIN}/api/payments/webhook/` with the same signing secret, and
-   subscribe to at least `payment.captured`, `payment.failed`,
-   `order.paid` and `refund.processed`.
-4. Restart the server. The checkout page then enables the online option and
-   `/api/checkout/online/` stops returning `503`.
+See [RAZORPAY_SETUP.md](./RAZORPAY_SETUP.md) for the full account, webhook,
+sandbox and production checklist. In short:
+
+1. Generate test-mode API keys in the Razorpay dashboard.
+2. Set `RAZORPAY_ENVIRONMENT=test`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`,
+   `RAZORPAY_WEBHOOK_SECRET`, `APP_ORIGIN` and `RATE_LIMIT_HMAC_SECRET`.
+3. Add a webhook to `${APP_ORIGIN}/api/payments/webhook/` with the same signing
+   secret and the events listed in the setup guide.
+4. Restart the server. The checkout page enables the online option and
+   `/api/payments/create-order/` stops returning `503`.
 5. Complete a test payment and confirm the order becomes `CONFIRMED`/`PAID`,
-   the webhook is accepted, a replayed webhook does not change anything, and a
-   tampered signature is rejected.
+   the webhook is accepted, a replayed webhook changes nothing, and a tampered
+   signature is rejected.
+6. Schedule `/api/cron/expire-payments/` (for example every 30 minutes) with
+   `Authorization: Bearer $CRON_SECRET`.
 
 ## Known limitations and follow-ups
 
-- **Online payments are structurally complete but not live-tested.** This
+- **Online payments are implemented but not live-tested here.** This
   environment has no Razorpay keys, `APP_ORIGIN` or webhook secret, so the
   online option is deliberately disabled and COD is the only usable method.
-  No claim of a live payment is made.
-- Pending online orders keep their stock reserved indefinitely. There is no
-  scheduled job to expire and cancel abandoned payments; an admin can cancel
-  the order to release stock. A timeout job is the next improvement.
-- Refunds are recorded from Razorpay webhooks but not initiated from the admin
-  UI. Paid cancellations require a manual refund in the Razorpay dashboard.
-- No customer email/SMS notifications are sent for order or payment events.
+  Automated tests use mocked Razorpay responses and do not claim real captures.
+- Scheduled expiry must be wired to a scheduler (Vercel Cron, systemd timer or
+  similar). Without it, abandoned orders stay `PENDING` with stock reserved
+  until an admin cancels them or the next online checkout triggers a sweep.
+- No customer email/SMS notifications are sent for order or payment events,
+  including refunds.
 - Tracking is a manually entered number/link; there is no courier API
   integration.
 - The sign-in rate limiter and cart/price caching are per-process; a

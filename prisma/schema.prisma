@@ -40,11 +40,26 @@ enum OrderStatus {
 }
 
 enum PaymentStatus {
+  CREATED
+  AUTHORIZED
+  CAPTURED
   PENDING
   PAID
   FAILED
   REFUNDED
   PARTIALLY_REFUNDED
+}
+
+enum RefundStatus {
+  PENDING
+  PROCESSED
+  FAILED
+}
+
+enum WebhookProcessingStatus {
+  RECEIVED
+  PROCESSED
+  FAILED
 }
 
 enum PaymentProvider {
@@ -179,11 +194,14 @@ model PaymentAttempt {
 }
 
 model WebhookEvent {
-  id              String   @id @default(uuid()) @db.Uuid
-  providerEventId String   @unique @db.VarChar(128)
-  eventType       String   @db.VarChar(80)
-  bodySha256      String   @db.Char(64)
-  processedAt     DateTime @default(now()) @db.Timestamptz(3)
+  id               String                    @id @default(uuid()) @db.Uuid
+  providerEventId  String                    @unique @db.VarChar(128)
+  eventType        String                    @db.VarChar(80)
+  bodySha256       String                    @db.Char(64)
+  processingStatus WebhookProcessingStatus   @default(RECEIVED) @map("processing_status")
+  receivedAt       DateTime                  @default(now()) @map("received_at") @db.Timestamptz(3)
+  processedAt      DateTime?                 @map("processed_at") @db.Timestamptz(3)
+  updatedAt        DateTime                  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 }
 
 model RateLimitBucket {
@@ -290,6 +308,7 @@ model Order {
   customer         Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
   items            OrderItem[]
   payments         Payment[]
+  refunds          Refund[]
 
   @@index([customerId, placedAt])
   @@index([status, placedAt])
@@ -315,19 +334,52 @@ model OrderItem {
 }
 
 model Payment {
-  id                String          @id @db.Uuid
-  orderId           String          @map("order_id") @db.Uuid
-  provider          PaymentProvider
-  status            PaymentStatus   @default(PENDING)
-  amountPaise       Int             @map("amount_paise")
-  currency          String          @db.Char(3)
-  providerOrderId   String?         @map("provider_order_id") @db.VarChar(64)
-  providerPaymentId String?         @unique @map("provider_payment_id") @db.VarChar(64)
-  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt         DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  order             Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  id                  String        @id @db.Uuid
+  orderId             String        @map("order_id") @db.Uuid
+  provider            PaymentProvider
+  status              PaymentStatus @default(CREATED)
+  amountPaise         Int           @map("amount_paise")
+  amountRefundedPaise Int           @default(0) @map("amount_refunded_paise")
+  currency            String        @db.Char(3)
+  attemptNumber       Int           @default(1) @map("attempt_number")
+  providerOrderId     String?       @map("provider_order_id") @db.VarChar(64)
+  providerPaymentId   String?       @unique @map("provider_payment_id") @db.VarChar(64)
+  providerMethod      String?       @map("provider_method") @db.VarChar(40)
+  signatureVerified   Boolean       @default(false) @map("signature_verified")
+  failureCode         String?       @map("failure_code") @db.VarChar(80)
+  failureDescription  String?       @map("failure_description") @db.Text
+  authorizedAt        DateTime?     @map("authorized_at") @db.Timestamptz(6)
+  capturedAt          DateTime?     @map("captured_at") @db.Timestamptz(6)
+  failedAt            DateTime?     @map("failed_at") @db.Timestamptz(6)
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  order               Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  refunds             Refund[]
 
+  @@unique([orderId, attemptNumber])
   @@index([orderId])
   @@index([providerOrderId])
   @@map("payments")
+}
+
+model Refund {
+  id               String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  paymentId        String       @map("payment_id") @db.Uuid
+  orderId          String       @map("order_id") @db.Uuid
+  providerRefundId String       @unique @map("provider_refund_id") @db.VarChar(64)
+  amountPaise      Int          @map("amount_paise")
+  currency         String       @db.Char(3)
+  status           RefundStatus @default(PENDING)
+  reason           String?      @db.Text
+  requestedBy      String?      @map("requested_by") @db.Text
+  idempotencyKey   String?      @unique @map("idempotency_key") @db.VarChar(64)
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  processedAt      DateTime?    @map("processed_at") @db.Timestamptz(6)
+  payment          Payment      @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  order            Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([paymentId, status])
+  @@index([orderId, createdAt])
+  @@map("refunds")
 }

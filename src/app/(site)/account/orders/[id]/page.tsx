@@ -42,12 +42,22 @@ export default async function OrderDetailPage({
   const placed = query.placed === "1";
   const journeyIndex = orderJourney.indexOf(order.status);
   const isException = order.status === "CANCELLED" || order.status === "RETURNED";
+  const onlineConfigured = isOnlinePaymentConfigured();
+  const hasProviderOrder = Boolean(order.payment?.providerOrderId);
   const canPay =
     order.paymentMethod === "RAZORPAY" &&
     order.paymentStatus === "PENDING" &&
     order.status === "PENDING" &&
-    Boolean(order.payment?.providerOrderId) &&
-    isOnlinePaymentConfigured();
+    hasProviderOrder &&
+    onlineConfigured;
+  const canSync =
+    order.paymentMethod === "RAZORPAY" &&
+    onlineConfigured &&
+    hasProviderOrder &&
+    order.status !== "CANCELLED" &&
+    order.paymentStatus !== "PAID" &&
+    order.paymentStatus !== "REFUNDED" &&
+    order.paymentStatus !== "PARTIALLY_REFUNDED";
 
   return (
     <AccountShell
@@ -81,7 +91,19 @@ export default async function OrderDetailPage({
       ) : null}
       {order.paymentStatus === "FAILED" ? (
         <div className="commerce-alert commerce-alert--error" role="alert">
-          <p>The payment for this order did not complete. You can retry if it is still pending.</p>
+          <p>
+            The last payment attempt did not complete. Your order is still reserved — retry the
+            payment below, or check the status if you were charged.
+          </p>
+        </div>
+      ) : null}
+      {order.paymentStatus === "AUTHORIZED" ? (
+        <div className="commerce-alert commerce-alert--warning" role="status">
+          <p>
+            Your payment is authorized and is being captured. The order is confirmed
+            automatically once the capture completes — use &ldquo;Check payment status&rdquo; if it
+            does not update within a few minutes.
+          </p>
         </div>
       ) : null}
 
@@ -204,6 +226,31 @@ export default async function OrderDetailPage({
             </section>
           ) : null}
 
+          {order.refunds.length > 0 ? (
+            <section className="commerce-card" aria-labelledby="order-refunds-title">
+              <h2 id="order-refunds-title">Refunds</h2>
+              <ul className="order-refund-list">
+                {order.refunds.map((refund) => (
+                  <li key={refund.id}>
+                    <span>{formatPaise(refund.amountPaise)}</span>
+                    <span className="commerce-muted">
+                      {refund.status === "PROCESSED"
+                        ? "Refunded"
+                        : refund.status === "FAILED"
+                          ? "Refund failed"
+                          : "Refund in progress"}
+                      {" · "}
+                      {formatOrderDate(refund.createdAt)}
+                    </span>
+                    {refund.reason ? (
+                      <span className="commerce-muted">{refund.reason}</span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
           <section className="commerce-card" aria-labelledby="order-address-title">
             <h2 id="order-address-title">Delivery address</h2>
             <address className="order-address">
@@ -234,6 +281,12 @@ export default async function OrderDetailPage({
               amountLabel={formatPaise(order.totalPaise)}
               canCancel={order.canCancel}
               canPay={canPay}
+              canSync={canSync}
+              customer={{
+                name: order.customerName,
+                email: order.customerEmail,
+                phone: order.customerPhone || null,
+              }}
               orderId={order.id}
               orderNumber={order.orderNumber}
             />
