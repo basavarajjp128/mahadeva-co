@@ -21,24 +21,6 @@ type RazorpayResult = {
   razorpay_signature: string;
 };
 
-type RazorpayOptions = {
-  key: string;
-  amount: number;
-  currency: string;
-  name: string;
-  description: string;
-  order_id: string;
-  handler: (result: RazorpayResult) => void;
-  modal: { ondismiss: () => void };
-  theme: { color: string };
-};
-
-declare global {
-  interface Window {
-    Razorpay?: new (options: RazorpayOptions) => { open: () => void };
-  }
-}
-
 export function PaymentCheckout({
   productSlug,
   productName,
@@ -105,7 +87,7 @@ export function PaymentCheckout({
             );
           },
         },
-        handler: async (paymentResult) => {
+        handler: async (paymentResult: RazorpayResult) => {
           if (paymentResult.razorpay_order_id !== order.orderId) {
             setStatus(
               "We could not verify this payment result. Please contact the business before retrying.",

@@ -56,6 +56,10 @@ Playwright needs a browser installed once per machine. Install Chromium with `np
 - `public/` — local static assets
 - `docs/` — project security and operations notes
 
+## Cart, checkout and orders
+
+The site includes customer accounts, persistent carts, saved addresses, checkout with cash on delivery or Razorpay, customer order history and admin fulfilment. See [commerce documentation](docs/COMMERCE.md) for the data model, HTTP API, pricing and stock rules, environment variables, Razorpay/webhook setup and known limitations. Online payment stays disabled until the Razorpay and `APP_ORIGIN` variables listed there are configured; cash on delivery works without them.
+
 ## Content policy
 
 Do not add unverified company details, contact information, prices, inventory, certifications, or delivery claims. Review [image credits](docs/IMAGE-CREDITS.md) and replace the clearly labeled temporary stock photos with approved company photography before publication. See [Security](docs/SECURITY.md) for development and deployment rules.

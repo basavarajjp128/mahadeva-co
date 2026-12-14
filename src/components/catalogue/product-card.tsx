@@ -1,8 +1,10 @@
 import Image from "next/image";
 import type { Product } from "@/types/product";
+import { AddToCart } from "@/components/commerce/add-to-cart";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { EnquiryLink } from "@/components/site/enquiry-link";
+import { formatPaise } from "@/lib/commerce-format";
 
 export function ProductCard({
   product,
@@ -12,6 +14,9 @@ export function ProductCard({
   titleLevel?: "h2" | "h3";
 }) {
   const Title = titleLevel;
+  const purchasable = Boolean(product.cartEligible && product.pricePaise);
+  const stockKg = (product.stockMilliKg ?? 0) / 1000;
+
   return (
     <article aria-labelledby={`product-${product.slug}`} className="product-card" data-reveal>
       <div className="product-card__image">
@@ -29,11 +34,23 @@ export function ProductCard({
             {product.displayName}
           </Title>
           <Badge>
-            {product.isTestData ? "TEST ONLY" : product.isSample ? "Sample listing" : "Catalogue"}
+            {product.isTestData
+              ? "TEST ONLY"
+              : purchasable
+                ? "Available to order"
+                : product.isSample
+                  ? "Sample listing"
+                  : "Catalogue"}
           </Badge>
         </div>
         {product.description ? (
           <p className="product-card__description">{product.description}</p>
+        ) : null}
+        {product.pricePaise ? (
+          <p className="product-card__price">
+            {formatPaise(product.pricePaise)}
+            <span className="product-card__price-unit"> / kg</span>
+          </p>
         ) : null}
         {product.supplyOptions && product.supplyOptions.length > 0 ? (
           <ul aria-label="Supply options" className="product-card__supply">
@@ -50,13 +67,25 @@ export function ProductCard({
             ) : null}
           </ul>
         ) : null}
+        {purchasable ? (
+          <AddToCart
+            productId={product.id}
+            productName={product.displayName}
+            quantityAvailableKg={stockKg}
+            variant="compact"
+          />
+        ) : null}
         <div className="product-card__footer">
           <span className="product-card__detail">
             {product.isTestData
               ? "Development fixture · no real offer"
-              : product.isSample
-                ? "Information only · not for purchase"
-                : "Enquire to confirm terms"}
+              : purchasable
+                ? product.stockKg
+                  ? `${Number(product.stockKg).toLocaleString("en-IN")} kg in stock`
+                  : "Ready to order"
+                : product.isSample
+                  ? "Sample listing · not for purchase"
+                  : (product.checkoutIssue ?? "Enquire to confirm terms")}
           </span>
           <ButtonLink href={`/shop/${product.slug}/`} size="small" variant="secondary">
             View details{" "}
@@ -65,14 +94,16 @@ export function ProductCard({
             </span>
           </ButtonLink>
         </div>
-        <EnquiryLink
-          className="product-card__enquiry"
-          context={{ type: "product", productSlug: product.slug }}
-          size="small"
-          variant="primary"
-        >
-          {product.isTestData ? "Enquire about this test item" : "Enquire about this sample"}
-        </EnquiryLink>
+        {purchasable ? null : (
+          <EnquiryLink
+            className="product-card__enquiry"
+            context={{ type: "product", productSlug: product.slug }}
+            size="small"
+            variant="primary"
+          >
+            {product.isTestData ? "Enquire about this test item" : "Enquire about this product"}
+          </EnquiryLink>
+        )}
       </div>
     </article>
   );

@@ -4,6 +4,7 @@ const catalogueDb = vi.hoisted(() => ({
   product: { findMany: vi.fn(), findFirst: vi.fn() },
   productCategory: { findMany: vi.fn() },
   categoryOption: { findMany: vi.fn() },
+  $queryRaw: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
@@ -40,6 +41,7 @@ describe("server catalogue queries", () => {
     catalogueDb.product.findFirst.mockReset();
     catalogueDb.productCategory.findMany.mockReset().mockResolvedValue([]);
     catalogueDb.categoryOption.findMany.mockReset().mockResolvedValue([]);
+    catalogueDb.$queryRaw.mockReset().mockResolvedValue([]);
   });
 
   afterEach(() => vi.unstubAllEnvs());
@@ -64,6 +66,7 @@ describe("server catalogue queries", () => {
         isSample: true,
         image: true,
         imageAlt: true,
+        isDirectCheckoutEnabled: true,
       },
     });
     expect(products).toEqual([
@@ -95,6 +98,7 @@ describe("server catalogue queries", () => {
         isSample: true,
         image: true,
         imageAlt: true,
+        isDirectCheckoutEnabled: true,
       },
     });
   });

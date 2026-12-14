@@ -3,13 +3,13 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { FormState } from "@/server/admin/action-state";
+import { authenticateAdmin } from "@/server/admin/auth";
 import {
-  authenticateAdmin,
   clearLoginFailures,
   isLoginRateLimited,
   loginRateLimitKey,
   recordLoginFailure,
-} from "@/server/admin/auth";
+} from "@/server/login-rate-limit";
 import { startAdminSession } from "@/server/admin/session";
 import { fieldErrors, loginSchema, passwordValue, stringValue } from "@/server/admin/validation";
 
@@ -25,7 +25,7 @@ export async function loginAction(_previous: FormState, formData: FormData): Pro
 
   const forwarded = (await headers()).get("x-forwarded-for");
   const ip = forwarded?.split(",")[0]?.trim() || "local";
-  const key = loginRateLimitKey(parsed.data.username, ip);
+  const key = loginRateLimitKey(parsed.data.username, "admin", ip);
 
   if (isLoginRateLimited(key)) {
     return { error: "Too many sign-in attempts. Try again in 15 minutes." };

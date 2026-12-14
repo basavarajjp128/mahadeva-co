@@ -42,4 +42,14 @@ export type Product = {
   priceUnit: ProductSalesUnit | null;
   supportedSalesUnits: ProductSalesUnit[];
   isDirectCheckoutEnabled: boolean;
+  /** Server-computed price for one kilogram, in integer paise. */
+  pricePaise?: number | null;
+  /** Available stock as a decimal string, for example "50000.000". */
+  stockKg?: string | null;
+  stockMilliKg?: number;
+  isInStock?: boolean;
+  /** True only when the product can be bought through the cart right now. */
+  cartEligible?: boolean;
+  /** Human-readable reason when the product cannot be bought online. */
+  checkoutIssue?: string | null;
 };

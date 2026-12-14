@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import { notFound } from "next/navigation";
+import { AddToCart } from "@/components/commerce/add-to-cart";
 import { QuantityEnquiry } from "@/components/catalogue/quantity-enquiry";
 import { PaymentCheckout } from "@/components/catalogue/payment-checkout";
 import { Breadcrumb } from "@/components/site/breadcrumb";
 import { Badge } from "@/components/ui/badge";
+import { formatPaise } from "@/lib/commerce-format";
 import { formatQuantity } from "@/lib/quantity";
 import { getActiveProductBySlug } from "@/server/catalogue";
 import { getCheckoutPrice, getDisplayPrice } from "@/server/payment-pricing";
@@ -36,6 +38,8 @@ export default async function ProductDetailsPage({ params }: ProductPageProps) {
   const checkoutPrice = getCheckoutPrice(product);
   const checkoutEnabled = Boolean(checkoutPrice && readServerPaymentEnv());
   const supplyOptions = product.supplyOptions ?? [];
+  const purchasable = Boolean(product.cartEligible && product.pricePaise);
+  const stockKg = (product.stockMilliKg ?? 0) / 1000;
 
   const breadcrumbItems = [
     { label: "Home", href: "/" },
@@ -77,9 +81,11 @@ export default async function ProductDetailsPage({ params }: ProductPageProps) {
             <Badge>
               {product.isTestData
                 ? "Development test fixture · TEST ONLY"
-                : product.isSample
-                  ? "Sample listing · information only"
-                  : "Wholesale catalogue listing"}
+                : purchasable
+                  ? "Available to order"
+                  : product.isSample
+                    ? "Sample listing · information only"
+                    : "Wholesale catalogue listing"}
             </Badge>
             {product.categoryName ? (
               <p className="product-detail__category">
@@ -90,6 +96,24 @@ export default async function ProductDetailsPage({ params }: ProductPageProps) {
             <h1 id="product-title">{product.displayName}</h1>
             {product.description ? (
               <p className="product-detail__description">{product.description}</p>
+            ) : null}
+            {product.pricePaise ? (
+              <div className="product-detail__price">
+                <p className="product-detail__price-value">
+                  {formatPaise(product.pricePaise)}
+                  <span className="product-detail__price-unit"> / kg</span>
+                </p>
+                <p className="product-detail__price-note">
+                  Prices are per kilogram. GST and delivery are calculated at checkout.
+                </p>
+              </div>
+            ) : null}
+            {purchasable ? (
+              <AddToCart
+                productId={product.id}
+                productName={product.displayName}
+                quantityAvailableKg={stockKg}
+              />
             ) : null}
             <dl className="product-detail__facts">
               {product.categoryName ? (

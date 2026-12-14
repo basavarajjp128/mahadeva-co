@@ -29,6 +29,29 @@ enum ProductSalesUnit {
   METRIC_TON
 }
 
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  RETURNED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+enum PaymentProvider {
+  RAZORPAY
+  COD
+}
+
 model Product {
   id                      String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   displayName             String             @map("name") @db.Text
@@ -49,6 +72,8 @@ model Product {
   isDirectCheckoutEnabled Boolean            @default(false) @map("is_direct_checkout_enabled")
   updatedAt               DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   categoryRef             ProductCategory?   @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  cartItems               CartItem[]
+  orderItems              OrderItem[]
 
   @@index([isActive, displayName])
   @@index([categoryId])
@@ -169,4 +194,140 @@ model RateLimitBucket {
 
   @@unique([subjectHash, windowStart])
   @@index([windowStart])
+}
+
+model Customer {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  fullName     String    @map("full_name") @db.Text
+  email        String    @unique @db.Text
+  phone        String?   @db.Text
+  passwordHash String    @map("password_hash") @db.Text
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  cart         Cart?
+  addresses    Address[]
+  orders       Order[]
+
+  @@map("customers")
+}
+
+model Cart {
+  id             String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  customerId     String?    @unique @map("customer_id") @db.Uuid
+  guestTokenHash String?    @unique @map("guest_token_hash") @db.Char(64)
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  customer       Customer?  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  items          CartItem[]
+
+  @@map("carts")
+}
+
+model CartItem {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  cartId     String   @map("cart_id") @db.Uuid
+  productId  String   @map("product_id") @db.Uuid
+  quantityKg Decimal  @map("quantity_kg") @db.Decimal(12, 3)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  cart       Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([cartId, productId])
+  @@index([productId])
+  @@map("cart_items")
+}
+
+model Address {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  customerId String   @map("customer_id") @db.Uuid
+  fullName   String   @map("full_name") @db.Text
+  phone      String   @db.Text
+  line1      String   @db.Text
+  line2      String?  @db.Text
+  city       String   @db.Text
+  state      String   @db.Text
+  postalCode String   @map("postal_code") @db.Text
+  country    String   @default("India") @db.Text
+  isDefault  Boolean  @default(false) @map("is_default")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+  @@map("addresses")
+}
+
+model Order {
+  id               String        @id @db.Uuid
+  orderNumber      String        @unique @map("order_number") @db.VarChar(32)
+  customerId       String?       @map("customer_id") @db.Uuid
+  status           OrderStatus   @default(PENDING)
+  paymentStatus    PaymentStatus @default(PENDING) @map("payment_status")
+  paymentMethod    PaymentProvider @map("payment_method")
+  currency         String        @db.Char(3)
+  subtotalPaise    Int           @map("subtotal_paise")
+  discountPaise    Int           @default(0) @map("discount_paise")
+  shippingPaise    Int           @default(0) @map("shipping_paise")
+  taxPaise         Int           @default(0) @map("tax_paise")
+  totalPaise       Int           @map("total_paise")
+  customerName     String        @map("customer_name") @db.Text
+  customerEmail    String        @map("customer_email") @db.Text
+  customerPhone    String        @map("customer_phone") @db.Text
+  shippingFullName String        @map("shipping_full_name") @db.Text
+  shippingPhone    String        @map("shipping_phone") @db.Text
+  shippingLine1    String        @map("shipping_line1") @db.Text
+  shippingLine2    String?       @map("shipping_line2") @db.Text
+  shippingCity     String        @map("shipping_city") @db.Text
+  shippingState    String        @map("shipping_state") @db.Text
+  shippingPostal   String        @map("shipping_postal_code") @db.Text
+  shippingCountry  String        @map("shipping_country") @db.Text
+  idempotencyKey   String?       @unique @map("idempotency_key") @db.VarChar(64)
+  trackingNumber   String?       @map("tracking_number") @db.Text
+  trackingUrl      String?       @map("tracking_url") @db.Text
+  placedAt         DateTime      @default(now()) @map("placed_at") @db.Timestamptz(6)
+  updatedAt        DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  customer         Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  items            OrderItem[]
+  payments         Payment[]
+
+  @@index([customerId, placedAt])
+  @@index([status, placedAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id             String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orderId        String  @map("order_id") @db.Uuid
+  productId      String? @map("product_id") @db.Uuid
+  productName    String  @map("product_name") @db.Text
+  productSlug    String  @map("product_slug") @db.Text
+  imagePath      String? @map("image_path") @db.Text
+  unit           String  @default("kg") @db.Text
+  quantityKg     Decimal @map("quantity_kg") @db.Decimal(12, 3)
+  unitPricePaise Int     @map("unit_price_paise")
+  lineTotalPaise Int     @map("line_total_paise")
+  order          Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product        Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@map("order_items")
+}
+
+model Payment {
+  id                String          @id @db.Uuid
+  orderId           String          @map("order_id") @db.Uuid
+  provider          PaymentProvider
+  status            PaymentStatus   @default(PENDING)
+  amountPaise       Int             @map("amount_paise")
+  currency          String          @db.Char(3)
+  providerOrderId   String?         @map("provider_order_id") @db.VarChar(64)
+  providerPaymentId String?         @unique @map("provider_payment_id") @db.VarChar(64)
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  order             Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([providerOrderId])
+  @@map("payments")
 }

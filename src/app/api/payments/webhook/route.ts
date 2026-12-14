@@ -6,6 +6,11 @@ import { getPrismaClient } from "@/server/prisma";
 import { createRazorpayClient } from "@/server/razorpay";
 import { transitionAttemptState, type AttemptState } from "@/server/payment-state";
 import { verifyRazorpayWebhookSignature } from "@/server/payment-signature";
+import { CommerceError } from "@/server/commerce/cart";
+import {
+  reconcileCommerceRefundWebhook,
+  reconcileCommerceWebhook,
+} from "@/server/commerce/payments";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -124,6 +129,30 @@ export async function POST(request: Request): Promise<Response> {
 
   const paymentEntity = readEventEntity(envelope.payload, "payment", paymentEntitySchema);
   const refundEntity = readEventEntity(envelope.payload, "refund", refundEntitySchema);
+
+  // Cart/checkout orders use the same Razorpay account, so reconcile those
+  // first. The legacy single-product flow is untouched when no commerce
+  // payment matches the provider order.
+  try {
+    if (
+      paymentEntity &&
+      (await reconcileCommerceWebhook({ event: envelope.event, payment: paymentEntity }))
+    ) {
+      return paymentSuccess({ received: true });
+    }
+    if (envelope.event === "refund.processed" && refundEntity) {
+      const handled = await reconcileCommerceRefundWebhook({
+        providerPaymentId: refundEntity.payment_id,
+        refundedPaise: refundEntity.amount,
+        full: false,
+      });
+      if (handled) return paymentSuccess({ received: true });
+    }
+  } catch (error) {
+    if (error instanceof CommerceError) return paymentError(error.status, error.message);
+    return paymentError(503, "Webhook processing is temporarily unavailable.");
+  }
+
   let verifiedPayment: VerifiedProviderPayment | null = null;
   let incomingState: AttemptState | null = null;
   let paymentOrderId: string | null = null;

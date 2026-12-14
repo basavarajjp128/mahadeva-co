@@ -3,6 +3,11 @@ import "server-only";
 import { isTestCatalogueEnabled } from "@/data/catalogue";
 import { testProducts } from "@/data/test-products";
 import { getPrismaClient } from "@/server/prisma";
+import {
+  formatKg,
+  priceDecimalToPaise,
+  quantityStringToMilliKg,
+} from "@/server/commerce/money";
 import type { Product, SupplyOption } from "@/types/product";
 import type { Prisma, Product as DatabaseProduct } from "@/generated/prisma/client";
 
@@ -22,6 +27,7 @@ const catalogueSelect = {
   isSample: true,
   image: true,
   imageAlt: true,
+  isDirectCheckoutEnabled: true,
 } satisfies Prisma.ProductSelect;
 
 type CatalogueRow = Pick<
@@ -36,6 +42,7 @@ type CatalogueRow = Pick<
   | "isSample"
   | "image"
   | "imageAlt"
+  | "isDirectCheckoutEnabled"
 >;
 
 type TaxonomyCategory = {
@@ -194,7 +201,75 @@ function withTaxonomy(
   };
 }
 
-function toCatalogueProduct(row: CatalogueRow): Product {
+type CommerceInfo = {
+  pricePaise: number | null;
+  stockMilliKg: number;
+  stockKg: string | null;
+};
+
+/**
+ * Prices and stock live in raw-SQL tables. They are loaded in two queries for
+ * the whole page rather than one query per product.
+ */
+async function loadCommerceInfo(ids: string[]): Promise<Map<string, CommerceInfo>> {
+  const map = new Map<string, CommerceInfo>();
+  if (ids.length === 0) return map;
+  const prisma = getPrismaClient();
+
+  const [prices, stocks] = await Promise.all([
+    prisma.$queryRaw<Array<{ product_id: string; price_per_kg: string }>>`
+      select product_id, price_per_kg::text as price_per_kg
+      from public.product_prices
+      where valid_until is null or valid_until > now()
+      order by valid_from desc
+    `,
+    prisma.$queryRaw<Array<{ product_id: string; stock_kg: string }>>`
+      select product_id, stock_kg::text as stock_kg
+      from public.product_inventory
+    `,
+  ]);
+
+  const priceById = new Map<string, number>();
+  for (const price of prices) {
+    if (priceById.has(price.product_id)) continue;
+    const paise = priceDecimalToPaise(price.price_per_kg);
+    if (paise !== null) priceById.set(price.product_id, paise);
+  }
+  const stockById = new Map<string, { milliKg: number; text: string }>();
+  for (const stock of stocks) {
+    const milliKg = quantityStringToMilliKg(stock.stock_kg);
+    if (milliKg !== null) {
+      stockById.set(stock.product_id, { milliKg, text: stock.stock_kg });
+    }
+  }
+
+  const wanted = new Set(ids);
+  for (const id of wanted) {
+    const stock = stockById.get(id);
+    map.set(id, {
+      pricePaise: priceById.get(id) ?? null,
+      stockMilliKg: stock?.milliKg ?? 0,
+      stockKg: stock?.text ?? null,
+    });
+  }
+  return map;
+}
+
+function toCatalogueProduct(row: CatalogueRow, commerce: CommerceInfo | undefined): Product {
+  const pricePaise = commerce?.pricePaise ?? null;
+  const stockMilliKg = commerce?.stockMilliKg ?? 0;
+  const stockKg = commerce?.stockKg ?? null;
+  const isInStock = stockMilliKg > 0;
+
+  let checkoutIssue: string | null = null;
+  if (!row.isDirectCheckoutEnabled) {
+    checkoutIssue = "Available on enquiry";
+  } else if (pricePaise === null) {
+    checkoutIssue = "Price not published yet";
+  } else if (!isInStock) {
+    checkoutIssue = "Out of stock";
+  }
+
   return {
     id: row.id,
     slug: row.slug,
@@ -207,11 +282,18 @@ function toCatalogueProduct(row: CatalogueRow): Product {
     imageAlt: row.imageAlt || `${row.displayName} product image`,
     packagingInformation: null,
     enquiryAvailability: "whatsapp",
-    price: null,
-    priceCurrency: null,
-    priceUnit: null,
-    supportedSalesUnits: [],
-    isDirectCheckoutEnabled: false,
+    price: pricePaise === null ? null : (pricePaise / 100).toFixed(2),
+    priceCurrency: pricePaise === null ? null : "INR",
+    priceUnit: pricePaise === null ? null : "KG",
+    supportedSalesUnits: pricePaise === null ? [] : ["KG"],
+    isDirectCheckoutEnabled: row.isDirectCheckoutEnabled,
+    pricePaise,
+    stockKg,
+    stockMilliKg,
+    isInStock,
+    cartEligible: row.isActive && checkoutIssue === null,
+    checkoutIssue,
+    ...(stockKg && isInStock ? { packagingInformation: `In stock: ${formatKg(stockMilliKg)} kg` } : {}),
   };
 }
 
@@ -235,9 +317,13 @@ export async function getActiveProducts(): Promise<Product[]> {
     loadTaxonomy(),
   ]);
 
-  return rows
-    .filter((row) => safeProductSlug.test(row.slug) && isVisibleProduct(row, taxonomy))
-    .map((row) => withTaxonomy(toCatalogueProduct(row), row, taxonomy));
+  const visible = rows.filter(
+    (row) => safeProductSlug.test(row.slug) && isVisibleProduct(row, taxonomy),
+  );
+  const commerce = await loadCommerceInfo(visible.map((row) => row.id));
+  return visible.map((row) =>
+    withTaxonomy(toCatalogueProduct(row, commerce.get(row.id)), row, taxonomy),
+  );
 }
 
 export async function getActiveProductBySlug(slug: string): Promise<Product | null> {
@@ -251,7 +337,8 @@ export async function getActiveProductBySlug(slug: string): Promise<Product | nu
     loadTaxonomy(),
   ]);
   if (row && isVisibleProduct(row, taxonomy)) {
-    return withTaxonomy(toCatalogueProduct(row), row, taxonomy);
+    const commerce = await loadCommerceInfo([row.id]);
+    return withTaxonomy(toCatalogueProduct(row, commerce.get(row.id)), row, taxonomy);
   }
   return null;
 }

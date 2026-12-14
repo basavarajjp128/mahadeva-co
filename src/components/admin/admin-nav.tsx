@@ -20,6 +20,11 @@ const items = [
     path: "M4 5h6l2 2h8v12H4V5Zm4 8h8M8 9h3",
   },
   {
+    href: "/admin/orders/",
+    label: "Orders",
+    path: "M6 3h12l2 4v14H4V7l2-4Zm-2 4h16M9 11h6M9 15h6",
+  },
+  {
     href: "/admin/inventory/",
     label: "Inventory",
     path: "M4 6h16M4 12h16M4 18h10M18 16v6M15 19h6",

@@ -5,6 +5,8 @@ const paymentMocks = vi.hoisted(() => ({
     paymentOrder: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
     paymentAttempt: { findUnique: vi.fn(), upsert: vi.fn() },
     webhookEvent: { create: vi.fn() },
+    payment: { findFirst: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+    order: { update: vi.fn(), updateMany: vi.fn() },
     rateLimitBucket: { deleteMany: vi.fn(), upsert: vi.fn() },
     $transaction: vi.fn(),
   },
@@ -70,6 +72,9 @@ describe("payment route boundaries", () => {
     paymentMocks.prisma.paymentAttempt.findUnique.mockResolvedValue(null);
     paymentMocks.prisma.paymentAttempt.upsert.mockResolvedValue({});
     paymentMocks.prisma.webhookEvent.create.mockResolvedValue({ id: "event-row" });
+    paymentMocks.prisma.payment.findFirst.mockResolvedValue(null);
+    paymentMocks.prisma.order.update.mockResolvedValue({});
+    paymentMocks.prisma.order.updateMany.mockResolvedValue({ count: 0 });
     paymentMocks.prisma.rateLimitBucket.deleteMany.mockResolvedValue({ count: 0 });
     paymentMocks.prisma.rateLimitBucket.upsert.mockResolvedValue({ count: 1 });
     paymentMocks.prisma.paymentOrder.create.mockResolvedValue({
