@@ -4,6 +4,9 @@ const nextConfig: NextConfig = {
   trailingSlash: true,
   allowedDevOrigins: ["127.0.0.1"],
   experimental: {
+    // Opt this app into the Next.js security upgrade track so future
+    // `next upgrade --agent security` runs stay on the patched release line.
+    agentUpgrade: "security",
     // Admin product photos are uploaded through a Server Action. Leave room
     // for multipart overhead on top of the 5 MB image limit enforced in code.
     serverActions: {
