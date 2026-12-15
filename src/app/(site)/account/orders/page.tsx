@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AccountShell } from "@/components/commerce/account-shell";
+import { DeleteOrderButton } from "@/components/commerce/delete-order-button";
 import { listOrdersForCustomer } from "@/server/commerce/orders";
 import { getCurrentCustomer } from "@/server/customer-auth";
 import {
@@ -67,9 +68,17 @@ export default async function OrdersPage() {
                 </div>
                 <div className="order-card__footer">
                   <p className="order-card__total">{formatPaise(order.totalPaise)}</p>
-                  <Link className="button button--secondary button--small" href={`/account/orders/${order.id}/`}>
-                    View details
-                  </Link>
+                  <div className="order-card__actions">
+                    <Link
+                      className="button button--secondary button--small"
+                      href={`/account/orders/${order.id}/`}
+                    >
+                      View details
+                    </Link>
+                    {order.canDelete ? (
+                      <DeleteOrderButton orderId={order.id} orderNumber={order.orderNumber} />
+                    ) : null}
+                  </div>
                 </div>
               </li>
             );

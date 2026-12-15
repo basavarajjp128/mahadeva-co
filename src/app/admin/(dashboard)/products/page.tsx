@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { deleteProductAction } from "@/app/admin/(dashboard)/products/actions";
+import { ConfirmSubmitButton } from "@/components/admin/confirm-submit";
 import { AdminAlert, AdminEmpty, AdminPageHeader } from "@/components/admin/ui";
 import { canEdit, requireAdmin } from "@/server/admin/auth";
 import { listProducts } from "@/server/admin/data";
@@ -9,6 +11,10 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Products",
+};
+
+const savedMessages: Record<string, string> = {
+  deleted: "Product deleted.",
 };
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
@@ -23,6 +29,7 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
   const params = await searchParams;
   const search = first(params.q).slice(0, 80);
   const error = first(params.error);
+  const saved = first(params.saved);
   const products = await listProducts(search);
 
   return (
@@ -46,6 +53,9 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
       />
 
       {error ? <AdminAlert variant="error">{error}</AdminAlert> : null}
+      {saved && savedMessages[saved] ? (
+        <AdminAlert variant="success">{savedMessages[saved]}</AdminAlert>
+      ) : null}
 
       <section className="admin-card">
         <form action="/admin/products/" className="admin-toolbar" method="get">
@@ -131,6 +141,15 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
                         >
                           Edit
                         </Link>
+                        {writable ? (
+                          <form action={deleteProductAction.bind(null, product.id)}>
+                            <ConfirmSubmitButton
+                              message={`Delete “${product.name}” permanently? Its price, stock, grades and checkout rule are removed. Past orders keep their own copy of the name and price.`}
+                            >
+                              Delete
+                            </ConfirmSubmitButton>
+                          </form>
+                        ) : null}
                       </td>
                     </tr>
                   );

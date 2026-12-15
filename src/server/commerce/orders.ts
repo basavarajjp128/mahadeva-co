@@ -61,6 +61,8 @@ export type OrderView = {
   updatedAt: string;
   tracking: { number: string; url: string | null } | null;
   canCancel: boolean;
+  /** True when the customer can remove this unpaid/cancelled order from history. */
+  canDelete: boolean;
   payment: {
     provider: PaymentProvider;
     status: PaymentStatus;
@@ -116,6 +118,14 @@ export type CheckoutSummary = {
 };
 
 const CANCELLABLE: OrderStatus[] = ["PENDING", "CONFIRMED"];
+const DELETABLE: OrderStatus[] = ["PENDING", "CANCELLED"];
+const SETTLED_PAYMENTS: PaymentStatus[] = [
+  "AUTHORIZED",
+  "CAPTURED",
+  "PAID",
+  "REFUNDED",
+  "PARTIALLY_REFUNDED",
+];
 
 const STATUS_TRANSITIONS: Record<OrderStatus, OrderStatus[]> = {
   PENDING: ["CONFIRMED", "CANCELLED"],
@@ -244,6 +254,10 @@ export function toOrderView(order: OrderWithRelations): OrderView {
       ? { number: order.trackingNumber, url: order.trackingUrl }
       : null,
     canCancel: CANCELLABLE.includes(order.status) && order.status !== "CANCELLED",
+    canDelete:
+      DELETABLE.includes(order.status) &&
+      !SETTLED_PAYMENTS.includes(order.paymentStatus) &&
+      !order.payments.some((attempt) => SETTLED_PAYMENTS.includes(attempt.status)),
     payment: payment
       ? {
           provider: payment.provider,
@@ -423,6 +437,47 @@ async function restoreStock(tx: Prisma.TransactionClient, orderId: string): Prom
   `;
 }
 
+/**
+ * Removes the paid order's quantities from the customer's cart. Online orders
+ * keep their cart while the payment is pending; once captured, subtracting the
+ * purchased quantity leaves anything the customer added afterwards untouched.
+ */
+async function releaseOrderedCartItems(
+  tx: Prisma.TransactionClient,
+  customerId: string,
+  orderId: string,
+): Promise<void> {
+  const cart = await tx.cart.findUnique({ where: { customerId }, select: { id: true } });
+  if (!cart) return;
+
+  await tx.$executeRaw`
+    update public.cart_items as item
+    set quantity_kg = item.quantity_kg - ordered.quantity_kg,
+        updated_at = now()
+    from (
+      select product_id, sum(quantity_kg) as quantity_kg
+      from public.order_items
+      where order_id = ${orderId}::uuid and product_id is not null
+      group by product_id
+    ) as ordered
+    where item.cart_id = ${cart.id}::uuid
+      and item.product_id = ordered.product_id
+      and item.quantity_kg > ordered.quantity_kg
+  `;
+  await tx.$executeRaw`
+    delete from public.cart_items as item
+    using (
+      select product_id, sum(quantity_kg) as quantity_kg
+      from public.order_items
+      where order_id = ${orderId}::uuid and product_id is not null
+      group by product_id
+    ) as ordered
+    where item.cart_id = ${cart.id}::uuid
+      and item.product_id = ordered.product_id
+      and item.quantity_kg <= ordered.quantity_kg
+  `;
+}
+
 export type CreatedOrder = {
   order: OrderView;
   /** Present only for online orders that must be paid for. */
@@ -521,7 +576,12 @@ export async function createOrderRecord(input: {
 
         await deductStock(tx, draft.lines);
 
-        await tx.cartItem.deleteMany({ where: { cartId: draft.cartId } });
+        // Cash-on-delivery orders are final, so the cart empties now. Online
+        // orders keep the cart until Razorpay confirms the capture, so closing
+        // the payment window never loses the customer's basket.
+        if (paymentMethod === "COD") {
+          await tx.cartItem.deleteMany({ where: { cartId: draft.cartId } });
+        }
 
         return created;
       });
@@ -736,6 +796,62 @@ export async function cancelOrderForCustomer(
   return order;
 }
 
+/**
+ * Removes an order the customer no longer needs. Only unpaid or already
+ * cancelled orders can go: deleting a paid order would erase the financial
+ * record. A still-pending order returns its reserved stock first, while a
+ * cancelled order already had its stock released when it was cancelled.
+ */
+export async function deleteOrderForCustomer(
+  customerId: string,
+  orderId: string,
+): Promise<void> {
+  const prisma = getPrismaClient();
+  await prisma.$transaction(async (tx) => {
+    const rows = await tx.$queryRaw<Array<{ status: string; payment_status: string }>>`
+      select status::text as status, payment_status::text as payment_status
+      from public.orders
+      where id = ${orderId}::uuid and customer_id = ${customerId}::uuid
+      for update
+    `;
+    const current = rows[0];
+    if (!current) throw new CommerceError(404, "Order not found.", "order_missing");
+
+    const status = current.status as OrderStatus;
+    const paymentStatus = current.payment_status as PaymentStatus;
+    if (!DELETABLE.includes(status)) {
+      throw new CommerceError(
+        409,
+        "Orders that are confirmed, paid or on their way cannot be deleted.",
+        "not_deletable",
+      );
+    }
+    if (SETTLED_PAYMENTS.includes(paymentStatus)) {
+      throw new CommerceError(
+        409,
+        "This order has a payment recorded against it, so it cannot be deleted.",
+        "not_deletable",
+      );
+    }
+
+    const settledAttempts = await tx.payment.count({
+      where: { orderId, status: { in: SETTLED_PAYMENTS } },
+    });
+    if (settledAttempts > 0) {
+      throw new CommerceError(
+        409,
+        "This order has a payment recorded against it, so it cannot be deleted.",
+        "not_deletable",
+      );
+    }
+
+    if (status === "PENDING") {
+      await restoreStock(tx, orderId);
+    }
+    await tx.order.delete({ where: { id: orderId } });
+  });
+}
+
 export async function listAllOrders(input?: {
   status?: OrderStatus;
   query?: string;
@@ -946,8 +1062,10 @@ export async function markOnlinePaymentPaid(input: {
     });
     if (!payment) throw new CommerceError(404, "Payment not found.", "payment_missing");
 
-    const order = await tx.$queryRaw<Array<{ status: string; payment_status: string }>>`
-      select status::text as status, payment_status::text as payment_status
+    const order = await tx.$queryRaw<
+      Array<{ status: string; payment_status: string; customer_id: string }>
+    >`
+      select status::text as status, payment_status::text as payment_status, customer_id::text as customer_id
       from public.orders where id = ${payment.orderId}::uuid for update
     `;
     const row = order[0];
@@ -980,6 +1098,7 @@ export async function markOnlinePaymentPaid(input: {
             ...(row.status === "PENDING" ? { status: "CONFIRMED" as const } : {}),
           },
         });
+        await releaseOrderedCartItems(tx, row.customer_id, payment.orderId);
       }
       return { orderId: payment.orderId, alreadyPaid: true, duplicateCapture: true };
     }
@@ -1022,6 +1141,7 @@ export async function markOnlinePaymentPaid(input: {
     };
     if (row.status === "PENDING") orderUpdate.status = "CONFIRMED";
     await tx.order.update({ where: { id: payment.orderId }, data: orderUpdate });
+    await releaseOrderedCartItems(tx, row.customer_id, payment.orderId);
 
     return { orderId: payment.orderId, alreadyPaid: false, duplicateCapture: false };
   });

@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { formatQuantity, validateQuantity } from "@/lib/quantity";
 import { TestPriceConverter } from "@/components/catalogue/test-price-converter";
 
+const DEFAULT_DIRECT_CHECKOUT_LIMIT_KG = 300;
+
 type CheckoutOrder = {
   keyId: string;
   orderId: string;
@@ -29,6 +31,7 @@ export function PaymentCheckout({
   testDirectCheckoutAllowed = false,
   pricePerKgMinor,
   priceCurrency,
+  directCheckoutMaxKg,
 }: {
   productSlug: string;
   productName: string;
@@ -37,6 +40,8 @@ export function PaymentCheckout({
   testDirectCheckoutAllowed?: boolean;
   pricePerKgMinor?: number;
   priceCurrency?: string;
+  /** Admin-configured direct-checkout ceiling in kg. Falls back to 300 kg. */
+  directCheckoutMaxKg?: number | null;
 }) {
   const [quantity, setQuantity] = useState("");
   const [unit, setUnit] = useState("kg");
@@ -44,8 +49,13 @@ export function PaymentCheckout({
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const result = validateQuantity(quantity, unit);
-  const eligible = result.valid && result.kilograms < 300;
-  const bulk = result.valid && result.kilograms >= 300;
+  const limitKg =
+    directCheckoutMaxKg && directCheckoutMaxKg > 0
+      ? directCheckoutMaxKg
+      : DEFAULT_DIRECT_CHECKOUT_LIMIT_KG;
+  // The ceiling is exclusive: a quantity equal to the limit needs a quotation.
+  const eligible = result.valid && result.kilograms < limitKg;
+  const overLimit = result.valid && result.kilograms >= limitKg;
   const testPresetsKg = [25, 100, 299, 300, 500, 1_000, 5_000];
 
   async function beginCheckout() {
@@ -120,28 +130,70 @@ export function PaymentCheckout({
       checkout.open();
     } catch {
       setBusy(false);
-      setStatus("Online checkout is temporarily unavailable. You can request a quotation instead.");
+      setStatus("Online checkout is temporarily unavailable. Please request a quotation.");
     }
   }
 
+  const quantityFields = (
+    <div className="quantity-enquiry__fields">
+      <div className="form-field">
+        <label htmlFor="payment-quantity">Quantity</label>
+        <input
+          autoComplete="off"
+          className="form-control"
+          id="payment-quantity"
+          inputMode="decimal"
+          maxLength={16}
+          onChange={(event) => setQuantity(event.currentTarget.value)}
+          type="text"
+          value={quantity}
+        />
+      </div>
+      <div className="form-field">
+        <label htmlFor="payment-unit">Unit</label>
+        <select
+          className="form-control"
+          id="payment-unit"
+          onChange={(event) => setUnit(event.currentTarget.value)}
+          value={unit}
+        >
+          <option value="kg">kg</option>
+          <option value="quintal">quintal</option>
+          <option value="metric ton">metric ton</option>
+        </select>
+      </div>
+    </div>
+  );
+
+  const quantityFeedback = result.valid ? (
+    <p aria-live="polite" className="quantity-enquiry__equivalent">
+      Equivalent: {formatQuantity(result.kilograms)} kg
+    </p>
+  ) : quantity ? (
+    <p className="form-field__error" role="alert">
+      {result.error}
+    </p>
+  ) : null;
+
+  const quotationLink = overLimit ? (
+    <EnquiryLink
+      context={{
+        type: "bulk",
+        productSlug,
+        quantity: result.valid ? String(result.entered) : undefined,
+        unit: result.valid ? result.unit : undefined,
+      }}
+      variant="primary"
+    >
+      Request a quotation
+    </EnquiryLink>
+  ) : null;
+
   if (isTestData && priceCurrency === "INR" && pricePerKgMinor) {
     const testRupeesPerKg = pricePerKgMinor / 100;
-    const requestQuote = (
-      <EnquiryLink
-        context={{
-          type: bulk ? "bulk" : "product",
-          productSlug,
-          quantity: result.valid ? String(result.entered) : undefined,
-          unit: result.valid ? result.unit : undefined,
-        }}
-        variant="secondary"
-      >
-        Request a quotation
-      </EnquiryLink>
-    );
 
     return (
-      <section aria-labelledby="secure-checkout-heading" className="payment-checkout" data-reveal>
+      <section aria-label="Test checkout" className="payment-checkout" data-reveal>
         {enabled ? (
           <Script
             onError={() => setStatus("Secure checkout could not load. Please request a quotation.")}
@@ -150,11 +202,6 @@ export function PaymentCheckout({
             strategy="afterInteractive"
           />
         ) : null}
-        <h2 id="secure-checkout-heading">Test checkout</h2>
-        <p>
-          Development fixture only. These products and prices are for testing and are not business
-          offers. Payments use Razorpay test mode only.
-        </p>
         <TestPriceConverter
           kilograms={result.valid ? result.kilograms : 0}
           pricePerKgRupees={testRupeesPerKg}
@@ -177,50 +224,15 @@ export function PaymentCheckout({
             ))}
           </div>
         </fieldset>
-        <div className="quantity-enquiry__fields">
-          <div className="form-field">
-            <label htmlFor="payment-quantity">Quantity</label>
-            <input
-              autoComplete="off"
-              className="form-control"
-              id="payment-quantity"
-              inputMode="decimal"
-              maxLength={16}
-              onChange={(event) => setQuantity(event.currentTarget.value)}
-              type="text"
-              value={quantity}
-            />
-          </div>
-          <div className="form-field">
-            <label htmlFor="payment-unit">Unit</label>
-            <select
-              className="form-control"
-              id="payment-unit"
-              onChange={(event) => setUnit(event.currentTarget.value)}
-              value={unit}
-            >
-              <option value="kg">kg</option>
-              <option value="quintal">quintal</option>
-              <option value="metric ton">metric ton</option>
-            </select>
-          </div>
-        </div>
-        {result.valid ? (
-          <p aria-live="polite" className="quantity-enquiry__equivalent">
-            Equivalent: {formatQuantity(result.kilograms)} kg
-          </p>
-        ) : quantity ? (
-          <p className="form-field__error" role="alert">
-            {result.error}
-          </p>
-        ) : null}
-        {bulk ? (
+        {quantityFields}
+        {quantityFeedback}
+        {overLimit ? (
           <p className="payment-checkout__bulk-note">
-            300 kg or more must use the quotation flow. No direct checkout is available for this
-            quantity.
+            {formatQuantity(limitKg)} kg or more must use the quotation flow. No direct checkout is
+            available for this quantity.
           </p>
         ) : null}
-        {testDirectCheckoutAllowed && !bulk ? (
+        {testDirectCheckoutAllowed ? (
           <Button
             disabled={!eligible || !enabled || !scriptReady || busy}
             onClick={beginCheckout}
@@ -237,128 +249,62 @@ export function PaymentCheckout({
             This test fixture is configured for enquiries only; it cannot enter direct checkout.
           </p>
         )}
-        {requestQuote}
+        {quotationLink}
         {status ? (
           <p aria-live="polite" role="status">
             {status}
           </p>
         ) : null}
         <p className="form-field__hint">
-          Test quantities under 300 kg can use the test checkout only when test credentials and a
-          development database are configured. The server independently checks the 300 kg limit and
-          computes the INR amount. 1 quintal = 100 kg · 1 metric ton = 1,000 kg.
+          Test quantities under {formatQuantity(limitKg)} kg can use the test checkout only when
+          test credentials and a development database are configured. The server independently
+          checks the limit and computes the INR amount. 1 quintal = 100 kg · 1 metric ton = 1,000 kg.
         </p>
-      </section>
-    );
-  }
-
-  if (!enabled) {
-    return (
-      <section aria-labelledby="secure-checkout-heading" className="payment-checkout" data-reveal>
-        <h2 id="secure-checkout-heading">Online checkout</h2>
-        <p>
-          Online payment is disabled for this sample listing. The business must verify the product,
-          price, currency and sale terms before checkout can be enabled.
-        </p>
-        <Button disabled type="button">
-          Pay securely · not enabled
-        </Button>
-        <EnquiryLink context={{ type: "product", productSlug }} variant="secondary">
-          Request a quotation
-        </EnquiryLink>
       </section>
     );
   }
 
   return (
-    <section aria-labelledby="secure-checkout-heading" className="payment-checkout">
-      <Script
-        onError={() => setStatus("Secure checkout could not load. Please request a quotation.")}
-        onLoad={() => setScriptReady(true)}
-        src="https://checkout.razorpay.com/v1/checkout.js"
-        strategy="afterInteractive"
-      />
-      <h2 id="secure-checkout-heading">Online checkout</h2>
-      <p>
-        Direct checkout is limited to quantities below 300 kg. Larger requirements need a quotation.
-        Payment and fulfillment are separate: fulfillment is not confirmed by opening checkout.
-      </p>
-      <div className="quantity-enquiry__fields">
-        <div className="form-field">
-          <label htmlFor="payment-quantity">Quantity</label>
-          <input
-            autoComplete="off"
-            className="form-control"
-            id="payment-quantity"
-            inputMode="decimal"
-            maxLength={16}
-            onChange={(event) => setQuantity(event.currentTarget.value)}
-            type="text"
-            value={quantity}
-          />
-        </div>
-        <div className="form-field">
-          <label htmlFor="payment-unit">Unit</label>
-          <select
-            className="form-control"
-            id="payment-unit"
-            onChange={(event) => setUnit(event.currentTarget.value)}
-            value={unit}
-          >
-            <option value="kg">kg</option>
-            <option value="quintal">quintal</option>
-            <option value="metric ton">metric ton</option>
-          </select>
-        </div>
-      </div>
-      {result.valid ? (
-        <p aria-live="polite" className="quantity-enquiry__equivalent">
-          Equivalent: {formatQuantity(result.kilograms)} kg
-        </p>
-      ) : quantity ? (
-        <p className="form-field__error" role="alert">
-          {result.error}
+    <section aria-label="Secure checkout" className="payment-checkout">
+      {enabled ? (
+        <Script
+          onError={() => setStatus("Secure checkout could not load. Please request a quotation.")}
+          onLoad={() => setScriptReady(true)}
+          src="https://checkout.razorpay.com/v1/checkout.js"
+          strategy="afterInteractive"
+        />
+      ) : null}
+      {quantityFields}
+      {quantityFeedback}
+      {overLimit ? (
+        <p className="payment-checkout__bulk-note">
+          This quantity is above the {formatQuantity(limitKg)} kg direct-checkout limit. Request a
+          quotation instead.
         </p>
       ) : null}
-      {bulk ? (
-        <EnquiryLink
-          context={{
-            type: "bulk",
-            productSlug,
-            quantity: String(result.entered),
-            unit: result.unit,
-          }}
-          variant="primary"
-        >
-          Request a quotation
-        </EnquiryLink>
-      ) : (
-        <Button disabled={!eligible || !scriptReady || busy} onClick={beginCheckout} type="button">
-          {busy ? "Preparing secure checkout…" : "Pay securely"}
-        </Button>
-      )}
-      {!eligible ? (
-        <EnquiryLink
-          context={{
-            type: bulk ? "bulk" : "product",
-            productSlug,
-            quantity: result.valid ? String(result.entered) : undefined,
-            unit: result.valid ? result.unit : undefined,
-          }}
-          variant="secondary"
-        >
-          Request a quotation
-        </EnquiryLink>
-      ) : null}
+      <Button
+        disabled={!eligible || !enabled || !scriptReady || busy}
+        onClick={beginCheckout}
+        type="button"
+      >
+        {busy
+          ? "Preparing secure checkout…"
+          : enabled
+            ? "Pay securely"
+            : "Pay securely · not enabled"}
+      </Button>
+      {quotationLink}
       {status ? (
         <p aria-live="polite" role="status">
           {status}
         </p>
       ) : null}
-      <p className="form-field__hint">
-        Card details are handled by Razorpay Checkout and are not stored by this website. Do not
-        retry while a payment status is uncertain; contact the business first.
-      </p>
+      {enabled && !overLimit ? (
+        <p className="form-field__hint">
+          Card details are handled by Razorpay Checkout and are not stored by this website. Do not
+          retry while a payment status is uncertain; contact the business first.
+        </p>
+      ) : null}
     </section>
   );
 }

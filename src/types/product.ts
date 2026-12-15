@@ -52,4 +52,8 @@ export type Product = {
   cartEligible?: boolean;
   /** Human-readable reason when the product cannot be bought online. */
   checkoutIssue?: string | null;
+  /** Admin-configured direct-checkout ceiling in kg; null when no ceiling is set. */
+  directCheckoutMaxKg?: number | null;
+  /** Admin-configured minimum order quantity in kg. */
+  minQuantityKg?: number | null;
 };

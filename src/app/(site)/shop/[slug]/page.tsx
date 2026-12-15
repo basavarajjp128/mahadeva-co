@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import { notFound } from "next/navigation";
 import { AddToCart } from "@/components/commerce/add-to-cart";
-import { QuantityEnquiry } from "@/components/catalogue/quantity-enquiry";
 import { PaymentCheckout } from "@/components/catalogue/payment-checkout";
 import { Breadcrumb } from "@/components/site/breadcrumb";
 import { Badge } from "@/components/ui/badge";
@@ -40,6 +39,10 @@ export default async function ProductDetailsPage({ params }: ProductPageProps) {
   const supplyOptions = product.supplyOptions ?? [];
   const purchasable = Boolean(product.cartEligible && product.pricePaise);
   const stockKg = (product.stockMilliKg ?? 0) / 1000;
+  const directCheckoutMaxKg = product.directCheckoutMaxKg ?? null;
+  // When the admin sets a direct-checkout ceiling, the cart is replaced by the
+  // on-page quantity + "Pay securely" flow.
+  const useDirectCheckout = Boolean(directCheckoutMaxKg && directCheckoutMaxKg > 0);
 
   const breadcrumbItems = [
     { label: "Home", href: "/" },
@@ -108,7 +111,7 @@ export default async function ProductDetailsPage({ params }: ProductPageProps) {
                 </p>
               </div>
             ) : null}
-            {purchasable ? (
+            {purchasable && !useDirectCheckout ? (
               <AddToCart
                 productId={product.id}
                 productName={product.displayName}
@@ -193,6 +196,7 @@ export default async function ProductDetailsPage({ params }: ProductPageProps) {
             )}
 
             <PaymentCheckout
+              directCheckoutMaxKg={directCheckoutMaxKg}
               enabled={checkoutEnabled}
               isTestData={Boolean(product.isTestData && displayPrice)}
               testDirectCheckoutAllowed={Boolean(checkoutPrice?.onlineCheckoutApproved)}
@@ -201,7 +205,6 @@ export default async function ProductDetailsPage({ params }: ProductPageProps) {
               productName={product.displayName}
               productSlug={product.slug}
             />
-            <QuantityEnquiry productSlug={product.slug} />
           </article>
         </div>
       </div>

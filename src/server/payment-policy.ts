@@ -24,8 +24,26 @@ export function parsePaymentQuantity(quantity: unknown, unit: unknown): PaymentQ
   return { quantity: quantity.trim(), unit: unit as QuantityUnit, milliKilograms };
 }
 
-export function isEligibleForDirectCheckout(milliKilograms: bigint): boolean {
-  return milliKilograms > BigInt(0) && milliKilograms < BigInt(DIRECT_CHECKOUT_LIMIT_MILLI_KG);
+export function isEligibleForDirectCheckout(
+  milliKilograms: bigint,
+  limitMilliKilograms: bigint = BigInt(DIRECT_CHECKOUT_LIMIT_MILLI_KG),
+): boolean {
+  return milliKilograms > BigInt(0) && milliKilograms < limitMilliKilograms;
+}
+
+/**
+ * Resolves the direct-checkout ceiling for a product. An admin-set per-product
+ * limit wins; products without a rule keep the original 300 kg ceiling.
+ */
+export function directCheckoutLimitMilliKg(directCheckoutMaxKg?: number | null): bigint {
+  if (
+    typeof directCheckoutMaxKg === "number" &&
+    Number.isFinite(directCheckoutMaxKg) &&
+    directCheckoutMaxKg > 0
+  ) {
+    return BigInt(Math.round(directCheckoutMaxKg * 1000));
+  }
+  return BigInt(DIRECT_CHECKOUT_LIMIT_MILLI_KG);
 }
 
 /** Round the exact paise result to the nearest paise, with half-paise rounded upward. */

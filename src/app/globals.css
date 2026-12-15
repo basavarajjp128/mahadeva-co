@@ -4350,6 +4350,12 @@ fieldset.quantity-stepper {
   font-weight: 700;
 }
 
+.order-card__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .order-card__date,
 .order-card__payment,
 .order-card__items {

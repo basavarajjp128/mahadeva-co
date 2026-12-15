@@ -361,6 +361,50 @@ export async function addGradeAction(productId: string, formData: FormData): Pro
   redirect(productPath(productId, { saved: "grade" }));
 }
 
+/**
+ * Deletes a product outright. Prices, stock, grades, checkout rules and cart
+ * lines cascade away; order lines keep their own copy of the name, slug and
+ * price, so past orders still read correctly.
+ */
+export async function deleteProductAction(productId: string): Promise<void> {
+  await requireEditor();
+
+  const id = z.string().uuid().safeParse(productId);
+  if (!id.success) redirect("/admin/products/?error=Unknown%20product.");
+
+  const prisma = getPrismaClient();
+  const rows = await prisma.$queryRaw<Array<{ slug: string; image_path: string | null }>>`
+    select slug, image_path
+    from public.products
+    where id = ${productId}::uuid
+    limit 1
+  `;
+  const existing = rows[0];
+  if (!existing) {
+    redirect(`/admin/products/?error=${encodeURIComponent("That product no longer exists.")}`);
+  }
+
+  let error: string | null = null;
+  try {
+    await prisma.$executeRaw`delete from public.products where id = ${productId}::uuid`;
+  } catch {
+    error = "Could not delete the product. Try again.";
+  }
+
+  if (error) {
+    redirect(`/admin/products/?error=${encodeURIComponent(error)}`);
+  }
+
+  // Only remove the uploaded file after the row is gone, so a failed delete
+  // never leaves a product pointing at a missing image.
+  await deleteManagedProductImage(existing.image_path);
+
+  revalidatePath("/admin/products");
+  revalidatePath("/admin/");
+  revalidatePath("/shop/");
+  redirect("/admin/products/?saved=deleted");
+}
+
 export async function toggleGradeAction(gradeId: string, productId: string): Promise<void> {
   await requireEditor();
 

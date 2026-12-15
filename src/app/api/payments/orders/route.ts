@@ -4,6 +4,7 @@ import { quantityUnits } from "@/lib/quantity";
 import { getCheckoutPrice } from "@/server/payment-pricing";
 import {
   calculateAmountMinor,
+  directCheckoutLimitMilliKg,
   isEligibleForDirectCheckout,
   parsePaymentQuantity,
 } from "@/server/payment-policy";
@@ -64,8 +65,12 @@ export async function POST(request: Request): Promise<Response> {
       "This item is not configured for online checkout. Please request a quotation.",
     );
   }
-  if (!isEligibleForDirectCheckout(quantity.milliKilograms)) {
-    return paymentError(422, "Requirements of 300 kg or more must be handled as an enquiry.");
+  const limitMilliKg = directCheckoutLimitMilliKg(product.directCheckoutMaxKg);
+  if (!isEligibleForDirectCheckout(quantity.milliKilograms, limitMilliKg)) {
+    return paymentError(
+      422,
+      "This quantity is above the direct-checkout limit for this product. Please request a quotation.",
+    );
   }
 
   const amountPaise = calculateAmountMinor(quantity.milliKilograms, price.pricePerKgMinor);

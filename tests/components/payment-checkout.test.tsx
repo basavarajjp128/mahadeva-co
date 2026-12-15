@@ -6,22 +6,20 @@ describe("payment checkout preview", () => {
   beforeEach(() => vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline"))));
   afterEach(() => vi.unstubAllGlobals());
 
-  it("shows the checkout section while keeping sample payments disabled", () => {
+  it("keeps only the quantity control and a disabled pay button when checkout is unavailable", () => {
     render(
       <PaymentCheckout enabled={false} productName="Dried Coconut Copra" productSlug="copra" />,
     );
 
-    expect(screen.getByRole("heading", { name: "Online checkout" })).toBeInTheDocument();
-    expect(screen.getByText(/disabled for this sample listing/)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Online checkout" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Quantity")).toBeInTheDocument();
+    expect(screen.getByLabelText("Unit")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Pay securely · not enabled" })).toBeDisabled();
-    expect(screen.getByRole("link", { name: "Request a quotation" })).toHaveAttribute(
-      "href",
-      "/contact/?type=product&product=copra",
-    );
-    expect(screen.queryByLabelText("Quantity")).not.toBeInTheDocument();
+    // A quotation is only offered once the entered quantity is over the limit.
+    expect(screen.queryByRole("link", { name: "Request a quotation" })).not.toBeInTheDocument();
   });
 
-  it("exposes test quantity presets and changes to quotation-only at 300 kg", () => {
+  it("exposes test quantity presets and asks for a quotation at 300 kg", () => {
     render(
       <PaymentCheckout
         enabled={false}
@@ -40,15 +38,34 @@ describe("payment checkout preview", () => {
     fireEvent.click(screen.getByRole("button", { name: "299 kg" }));
     expect(screen.getByLabelText("Quantity")).toHaveValue("299");
     expect(screen.getByRole("button", { name: "Test checkout not configured" })).toBeDisabled();
+    expect(screen.queryByRole("link", { name: "Request a quotation" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "300 kg" }));
     expect(screen.getByLabelText("Quantity")).toHaveValue("300");
     expect(screen.getByText(/300 kg or more must use the quotation flow/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Pay securely/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Test checkout not configured" })).toBeDisabled();
     expect(screen.getByRole("link", { name: "Request a quotation" })).toHaveAttribute(
       "href",
       "/contact/?type=bulk&product=test-standard-dried-copra&quantity=300&unit=kg",
     );
+  });
+
+  it("uses an admin-set direct-checkout ceiling instead of the 300 kg default", () => {
+    render(
+      <PaymentCheckout
+        directCheckoutMaxKg={100}
+        enabled
+        productName="Coconut copra"
+        productSlug="copra"
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "99" } });
+    expect(screen.queryByRole("link", { name: "Request a quotation" })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "100" } });
+    expect(screen.getByText(/100 kg direct-checkout limit/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Request a quotation" })).toBeInTheDocument();
   });
 
   it("keeps enquiry-only fixture products out of direct checkout regardless of quantity", () => {

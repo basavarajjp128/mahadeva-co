@@ -205,7 +205,22 @@ type CommerceInfo = {
   pricePaise: number | null;
   stockMilliKg: number;
   stockKg: string | null;
+  directCheckoutMaxKg: number | null;
+  minQuantityKg: number | null;
 };
+
+type PurchaseRuleRow = {
+  product_id: string;
+  min_quantity_kg: string;
+  direct_checkout_max_kg: string | null;
+};
+
+/** Converts a numeric kg column into a plain number, or null when unset. */
+function kgFromColumn(value: string | null): number | null {
+  if (value === null) return null;
+  const milliKg = quantityStringToMilliKg(value);
+  return milliKg === null ? null : milliKg / 1000;
+}
 
 /**
  * Prices and stock live in raw-SQL tables. They are loaded in two queries for
@@ -216,7 +231,7 @@ async function loadCommerceInfo(ids: string[]): Promise<Map<string, CommerceInfo
   if (ids.length === 0) return map;
   const prisma = getPrismaClient();
 
-  const [prices, stocks] = await Promise.all([
+  const [prices, stocks, rules] = await Promise.all([
     prisma.$queryRaw<Array<{ product_id: string; price_per_kg: string }>>`
       select product_id, price_per_kg::text as price_per_kg
       from public.product_prices
@@ -226,6 +241,13 @@ async function loadCommerceInfo(ids: string[]): Promise<Map<string, CommerceInfo
     prisma.$queryRaw<Array<{ product_id: string; stock_kg: string }>>`
       select product_id, stock_kg::text as stock_kg
       from public.product_inventory
+    `,
+    prisma.$queryRaw<PurchaseRuleRow[]>`
+      select
+        product_id,
+        min_quantity_kg::text as min_quantity_kg,
+        direct_checkout_max_kg::text as direct_checkout_max_kg
+      from public.product_purchase_rules
     `,
   ]);
 
@@ -242,14 +264,24 @@ async function loadCommerceInfo(ids: string[]): Promise<Map<string, CommerceInfo
       stockById.set(stock.product_id, { milliKg, text: stock.stock_kg });
     }
   }
+  const ruleById = new Map<string, { maxKg: number | null; minKg: number | null }>();
+  for (const rule of rules) {
+    ruleById.set(rule.product_id, {
+      maxKg: kgFromColumn(rule.direct_checkout_max_kg),
+      minKg: kgFromColumn(rule.min_quantity_kg),
+    });
+  }
 
   const wanted = new Set(ids);
   for (const id of wanted) {
     const stock = stockById.get(id);
+    const rule = ruleById.get(id);
     map.set(id, {
       pricePaise: priceById.get(id) ?? null,
       stockMilliKg: stock?.milliKg ?? 0,
       stockKg: stock?.text ?? null,
+      directCheckoutMaxKg: rule?.maxKg ?? null,
+      minQuantityKg: rule?.minKg ?? null,
     });
   }
   return map;
@@ -293,6 +325,8 @@ function toCatalogueProduct(row: CatalogueRow, commerce: CommerceInfo | undefine
     isInStock,
     cartEligible: row.isActive && checkoutIssue === null,
     checkoutIssue,
+    directCheckoutMaxKg: commerce?.directCheckoutMaxKg ?? null,
+    minQuantityKg: commerce?.minQuantityKg ?? null,
     ...(stockKg && isInStock ? { packagingInformation: `In stock: ${formatKg(stockMilliKg)} kg` } : {}),
   };
 }

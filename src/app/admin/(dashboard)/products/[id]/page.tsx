@@ -3,14 +3,16 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
   addGradeAction,
+  deleteProductAction,
   toggleGradeAction,
   updatePriceAction,
   updateProductAction,
   updatePurchaseRuleAction,
 } from "@/app/admin/(dashboard)/products/actions";
+import { ConfirmSubmitButton } from "@/components/admin/confirm-submit";
 import { AdminAlert, AdminField, AdminPageHeader } from "@/components/admin/ui";
 import { ProductImageUpload } from "@/components/admin/product-image-upload";
-import { requireAdmin } from "@/server/admin/auth";
+import { canEdit, requireAdmin } from "@/server/admin/auth";
 import { listCategoryChoices } from "@/server/admin/categories";
 import { getProductDetail } from "@/server/admin/data";
 import { formatDateTime, formatKg, formatMoney } from "@/server/admin/format";
@@ -42,7 +44,8 @@ const savedMessages: Record<string, string> = {
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export default async function AdminProductPage({ params, searchParams }: PageProps) {
-  await requireAdmin();
+  const admin = await requireAdmin();
+  const writable = canEdit(admin.role);
 
   const { id } = await params;
   if (!uuidPattern.test(id)) notFound();
@@ -456,6 +459,27 @@ export default async function AdminProductPage({ params, searchParams }: PagePro
               </div>
             </dl>
           </section>
+
+          {writable ? (
+            <section className="admin-card admin-card--danger">
+              <div className="admin-card__head">
+                <h2>Delete product</h2>
+              </div>
+              <p>
+                Deleting removes this product along with its price history, stock record, grades and
+                checkout rule. Past orders keep their own copy of the name, slug and price, and the
+                uploaded photo is removed. This cannot be undone.
+              </p>
+              <form action={deleteProductAction.bind(null, product.id)}>
+                <ConfirmSubmitButton
+                  className="admin-btn admin-btn--danger"
+                  message={`Delete “${product.name}” permanently?`}
+                >
+                  Delete product
+                </ConfirmSubmitButton>
+              </form>
+            </section>
+          ) : null}
         </div>
       </div>
     </>
