@@ -18,12 +18,12 @@ describe("server payment quantity and amount policy", () => {
     expect(parsePaymentQuantity("0.25", "metric ton")?.milliKilograms).toBe(BigInt(250_000));
   });
 
-  it.each(["25", "100", "299"])("allows test checkout at %s kg", (quantity) => {
+  it.each(["25", "100", "299", "300"])("allows test checkout at %s kg", (quantity) => {
     const value = parsePaymentQuantity(quantity, "kg");
     expect(value && isEligibleForDirectCheckout(value.milliKilograms)).toBe(true);
   });
 
-  it.each(["300", "500", "1000", "5000"])("requires enquiry at %s kg", (quantity) => {
+  it.each(["301", "500", "1000", "5000"])("requires enquiry at %s kg", (quantity) => {
     const value = parsePaymentQuantity(quantity, "kg");
     expect(value && isEligibleForDirectCheckout(value.milliKilograms)).toBe(false);
   });
@@ -33,7 +33,7 @@ describe("server payment quantity and amount policy", () => {
     const boundary = parsePaymentQuantity("3", "quintal");
     const above = parsePaymentQuantity("0.301", "metric ton");
     expect(below && isEligibleForDirectCheckout(below.milliKilograms)).toBe(true);
-    expect(boundary && isEligibleForDirectCheckout(boundary.milliKilograms)).toBe(false);
+    expect(boundary && isEligibleForDirectCheckout(boundary.milliKilograms)).toBe(true);
     expect(above && isEligibleForDirectCheckout(above.milliKilograms)).toBe(false);
   });
 

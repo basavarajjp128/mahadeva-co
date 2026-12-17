@@ -1,7 +1,9 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import Script from "next/script";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useCommerceToast } from "@/components/commerce/commerce-toast";
 import { EnquiryLink } from "@/components/site/enquiry-link";
 import { Button } from "@/components/ui/button";
 import { formatQuantity, validateQuantity } from "@/lib/quantity";
@@ -23,9 +25,20 @@ type RazorpayResult = {
   razorpay_signature: string;
 };
 
+function quantityStringFromKg(kilograms: number): string {
+  const milliKg = Math.round(kilograms * 1000);
+  const whole = Math.floor(milliKg / 1000);
+  const fraction = String(milliKg % 1000)
+    .padStart(3, "0")
+    .replace(/0+$/, "");
+  return fraction ? `${whole}.${fraction}` : String(whole);
+}
+
 export function PaymentCheckout({
   productSlug,
   productName,
+  productId,
+  quantityAvailableKg,
   enabled,
   isTestData = false,
   testDirectCheckoutAllowed = false,
@@ -35,6 +48,10 @@ export function PaymentCheckout({
 }: {
   productSlug: string;
   productName: string;
+  /** Set to the product row id to offer "Add to cart" beside "Pay securely". */
+  productId?: string | null;
+  /** Known stock in kg, used to give an early error before adding to the cart. */
+  quantityAvailableKg?: number;
   enabled: boolean;
   isTestData?: boolean;
   testDirectCheckoutAllowed?: boolean;
@@ -43,20 +60,74 @@ export function PaymentCheckout({
   /** Admin-configured direct-checkout ceiling in kg. Falls back to 300 kg. */
   directCheckoutMaxKg?: number | null;
 }) {
-  const [quantity, setQuantity] = useState("");
+  const router = useRouter();
+  const toast = useCommerceToast();
+  const [hydrated, setHydrated] = useState(false);
+  const [quantity, setQuantity] = useState("1");
   const [unit, setUnit] = useState("kg");
   const [scriptReady, setScriptReady] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
+  const [cartStatus, setCartStatus] = useState<string | null>(null);
   const result = validateQuantity(quantity, unit);
   const limitKg =
     directCheckoutMaxKg && directCheckoutMaxKg > 0
       ? directCheckoutMaxKg
       : DEFAULT_DIRECT_CHECKOUT_LIMIT_KG;
-  // The ceiling is exclusive: a quantity equal to the limit needs a quotation.
-  const eligible = result.valid && result.kilograms < limitKg;
-  const overLimit = result.valid && result.kilograms >= limitKg;
+  // "Direct checkout up to N kg": quantities up to and including the limit
+  // stay on checkout, anything above it needs a quotation.
+  const eligible = result.valid && result.kilograms <= limitKg;
+  const overLimit = result.valid && result.kilograms > limitKg;
+  const showAddToCart = Boolean(productId);
   const testPresetsKg = [25, 100, 299, 300, 500, 1_000, 5_000];
+
+  // The button is rendered by the server before React attaches its click
+  // handler. Keep it disabled until hydration so an early click cannot be a
+  // silent no-op.
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
+
+  async function addItemToCart() {
+    if (!productId || !result.valid || !eligible || adding || busy) return;
+    setCartStatus(null);
+    if (
+      typeof quantityAvailableKg === "number" &&
+      result.kilograms > quantityAvailableKg
+    ) {
+      const message = `Only ${formatQuantity(quantityAvailableKg)} kg is in stock.`;
+      setCartStatus(message);
+      toast(message, "error");
+      return;
+    }
+
+    setAdding(true);
+    try {
+      const response = await fetch("/api/cart/items/", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          productId,
+          quantity: quantityStringFromKg(result.kilograms),
+        }),
+      });
+      const body = (await response.json().catch(() => null)) as { error?: string } | null;
+      if (!response.ok) {
+        throw new Error(body?.error ?? "Could not add this product to the cart.");
+      }
+      toast(`${productName} added to your cart.`);
+      router.refresh();
+    } catch (caught) {
+      const message =
+        caught instanceof Error ? caught.message : "Could not add this product to the cart.";
+      setCartStatus(message);
+      toast(message, "error");
+    } finally {
+      setAdding(false);
+    }
+  }
 
   async function beginCheckout() {
     if (!eligible || !result.valid || !scriptReady || !window.Razorpay || busy) return;
@@ -130,7 +201,9 @@ export function PaymentCheckout({
       checkout.open();
     } catch {
       setBusy(false);
-      setStatus("Online checkout is temporarily unavailable. Please request a quotation.");
+      setStatus(
+        "Online checkout is temporarily unavailable. Please request a quotation.",
+      );
     }
   }
 
@@ -228,7 +301,7 @@ export function PaymentCheckout({
         {quantityFeedback}
         {overLimit ? (
           <p className="payment-checkout__bulk-note">
-            {formatQuantity(limitKg)} kg or more must use the quotation flow. No direct checkout is
+            Over {formatQuantity(limitKg)} kg must use the quotation flow. No direct checkout is
             available for this quantity.
           </p>
         ) : null}
@@ -256,7 +329,7 @@ export function PaymentCheckout({
           </p>
         ) : null}
         <p className="form-field__hint">
-          Test quantities under {formatQuantity(limitKg)} kg can use the test checkout only when
+          Test quantities up to {formatQuantity(limitKg)} kg can use the test checkout only when
           test credentials and a development database are configured. The server independently
           checks the limit and computes the INR amount. 1 quintal = 100 kg · 1 metric ton = 1,000 kg.
         </p>
@@ -282,27 +355,48 @@ export function PaymentCheckout({
           quotation instead.
         </p>
       ) : null}
-      <Button
-        disabled={!eligible || !enabled || !scriptReady || busy}
-        onClick={beginCheckout}
-        type="button"
-      >
-        {busy
-          ? "Preparing secure checkout…"
-          : enabled
-            ? "Pay securely"
-            : "Pay securely · not enabled"}
-      </Button>
+      <div className="payment-checkout__actions">
+        {showAddToCart ? (
+          <Button
+            className="payment-checkout__button"
+            disabled={!hydrated || !eligible || adding || busy}
+            onClick={() => void addItemToCart()}
+            type="button"
+            variant="secondary"
+          >
+            {adding ? "Adding…" : "Add to cart"}
+          </Button>
+        ) : null}
+        <Button
+          className="payment-checkout__button"
+          disabled={!eligible || !enabled || !scriptReady || busy || adding}
+          onClick={beginCheckout}
+          type="button"
+        >
+          {busy
+            ? "Preparing secure checkout…"
+            : enabled
+              ? "Pay securely"
+              : "Pay securely · not enabled"}
+        </Button>
+      </div>
       {quotationLink}
+      {cartStatus ? (
+        <p className="form-field__error" role="alert">
+          {cartStatus}
+        </p>
+      ) : null}
       {status ? (
         <p aria-live="polite" role="status">
           {status}
         </p>
       ) : null}
-      {enabled && !overLimit ? (
+      {!overLimit ? (
         <p className="form-field__hint">
-          Card details are handled by Razorpay Checkout and are not stored by this website. Do not
-          retry while a payment status is uncertain; contact the business first.
+          Direct checkout up to {formatQuantity(limitKg)} kg.
+          {enabled
+            ? " Card details are handled by Razorpay Checkout and are not stored by this website. Do not retry while a payment status is uncertain; contact the business first."
+            : null}
         </p>
       ) : null}
     </section>

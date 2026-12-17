@@ -159,7 +159,7 @@ describe("payment route boundaries", () => {
     );
   });
 
-  it("creates a ₹35/kg Razorpay test order below 300 kg and rejects 300 kg", async () => {
+  it("creates a ₹35/kg Razorpay test order up to 300 kg and rejects 301 kg", async () => {
     vi.stubEnv("ENABLE_PAYMENT_TEST_DATA", "true");
     const underLimit = await createOrder(
       request("/api/payments/orders", {
@@ -177,6 +177,11 @@ describe("payment route boundaries", () => {
       expect.objectContaining({ amount: 87_500, currency: "INR" }),
     );
 
+    paymentMocks.razorpay.orders.create.mockResolvedValueOnce({
+      id: "order_atlimit",
+      amount: 1_050_000,
+      currency: "INR",
+    });
     const atLimit = await createOrder(
       request("/api/payments/orders", {
         productSlug: "test-standard-dried-copra",
@@ -184,8 +189,17 @@ describe("payment route boundaries", () => {
         unit: "kg",
       }),
     );
-    expect(atLimit.status).toBe(422);
-    expect(paymentMocks.razorpay.orders.create).toHaveBeenCalledTimes(1);
+    expect(atLimit.status).toBe(200);
+
+    const overLimit = await createOrder(
+      request("/api/payments/orders", {
+        productSlug: "test-standard-dried-copra",
+        quantity: "301",
+        unit: "kg",
+      }),
+    );
+    expect(overLimit.status).toBe(422);
+    expect(paymentMocks.razorpay.orders.create).toHaveBeenCalledTimes(2);
   });
 
   it("does not allow the enquiry-only fixture into direct checkout", async () => {

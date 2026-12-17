@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import { useCommerceToast } from "@/components/commerce/commerce-toast";
 
 const STEP_KG = 1;
@@ -33,12 +33,18 @@ export function AddToCart({
   const router = useRouter();
   const toast = useCommerceToast();
   const inputId = useId();
+  const [hydrated, setHydrated] = useState(false);
   const [quantity, setQuantity] = useState("1");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Avoid accepting a submit before React attaches its handler to the form.
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
+
   const maxKg = Math.max(1, Math.floor(quantityAvailableKg));
-  const disabled = busy || Boolean(disabledReason);
+  const disabled = !hydrated || busy || Boolean(disabledReason);
 
   function setClamped(next: number) {
     setQuantity(String(clampQty(next, maxKg)));

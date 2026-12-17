@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import { notFound } from "next/navigation";
-import { AddToCart } from "@/components/commerce/add-to-cart";
 import { PaymentCheckout } from "@/components/catalogue/payment-checkout";
 import { Breadcrumb } from "@/components/site/breadcrumb";
 import { Badge } from "@/components/ui/badge";
@@ -40,9 +39,6 @@ export default async function ProductDetailsPage({ params }: ProductPageProps) {
   const purchasable = Boolean(product.cartEligible && product.pricePaise);
   const stockKg = (product.stockMilliKg ?? 0) / 1000;
   const directCheckoutMaxKg = product.directCheckoutMaxKg ?? null;
-  // When the admin sets a direct-checkout ceiling, the cart is replaced by the
-  // on-page quantity + "Pay securely" flow.
-  const useDirectCheckout = Boolean(directCheckoutMaxKg && directCheckoutMaxKg > 0);
 
   const breadcrumbItems = [
     { label: "Home", href: "/" },
@@ -110,13 +106,6 @@ export default async function ProductDetailsPage({ params }: ProductPageProps) {
                   Prices are per kilogram. GST and delivery are calculated at checkout.
                 </p>
               </div>
-            ) : null}
-            {purchasable && !useDirectCheckout ? (
-              <AddToCart
-                productId={product.id}
-                productName={product.displayName}
-                quantityAvailableKg={stockKg}
-              />
             ) : null}
             <dl className="product-detail__facts">
               {product.categoryName ? (
@@ -199,11 +188,13 @@ export default async function ProductDetailsPage({ params }: ProductPageProps) {
               directCheckoutMaxKg={directCheckoutMaxKg}
               enabled={checkoutEnabled}
               isTestData={Boolean(product.isTestData && displayPrice)}
-              testDirectCheckoutAllowed={Boolean(checkoutPrice?.onlineCheckoutApproved)}
               pricePerKgMinor={displayPrice?.pricePerKgMinor}
               priceCurrency={displayPrice?.currency}
+              productId={purchasable ? product.id : null}
               productName={product.displayName}
               productSlug={product.slug}
+              quantityAvailableKg={stockKg}
+              testDirectCheckoutAllowed={Boolean(checkoutPrice?.onlineCheckoutApproved)}
             />
           </article>
         </div>

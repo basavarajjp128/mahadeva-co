@@ -28,7 +28,7 @@ export function isEligibleForDirectCheckout(
   milliKilograms: bigint,
   limitMilliKilograms: bigint = BigInt(DIRECT_CHECKOUT_LIMIT_MILLI_KG),
 ): boolean {
-  return milliKilograms > BigInt(0) && milliKilograms < limitMilliKilograms;
+  return milliKilograms > BigInt(0) && milliKilograms <= limitMilliKilograms;
 }
 
 /**

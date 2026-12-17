@@ -2,6 +2,10 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PaymentCheckout } from "@/components/catalogue/payment-checkout";
 
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),
+}));
+
 describe("payment checkout preview", () => {
   beforeEach(() => vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline"))));
   afterEach(() => vi.unstubAllGlobals());
@@ -19,7 +23,7 @@ describe("payment checkout preview", () => {
     expect(screen.queryByRole("link", { name: "Request a quotation" })).not.toBeInTheDocument();
   });
 
-  it("exposes test quantity presets and asks for a quotation at 300 kg", () => {
+  it("exposes test quantity presets and asks for a quotation above 300 kg", () => {
     render(
       <PaymentCheckout
         enabled={false}
@@ -42,11 +46,16 @@ describe("payment checkout preview", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "300 kg" }));
     expect(screen.getByLabelText("Quantity")).toHaveValue("300");
-    expect(screen.getByText(/300 kg or more must use the quotation flow/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Request a quotation" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Test checkout not configured" })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "500 kg" }));
+    expect(screen.getByLabelText("Quantity")).toHaveValue("500");
+    expect(screen.getByText(/Over 300 kg must use the quotation flow/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Test checkout not configured" })).toBeDisabled();
     expect(screen.getByRole("link", { name: "Request a quotation" })).toHaveAttribute(
       "href",
-      "/contact/?type=bulk&product=test-standard-dried-copra&quantity=300&unit=kg",
+      "/contact/?type=bulk&product=test-standard-dried-copra&quantity=500&unit=kg",
     );
   });
 
@@ -64,8 +73,45 @@ describe("payment checkout preview", () => {
     expect(screen.queryByRole("link", { name: "Request a quotation" })).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "100" } });
+    expect(screen.queryByRole("link", { name: "Request a quotation" })).not.toBeInTheDocument();
+    expect(screen.getByText(/Direct checkout up to 100 kg/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "101" } });
     expect(screen.getByText(/100 kg direct-checkout limit/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Request a quotation" })).toBeInTheDocument();
+  });
+
+  it("shows Add to cart and Pay securely, disabling both above the direct-checkout limit", () => {
+    render(
+      <PaymentCheckout
+        directCheckoutMaxKg={20}
+        enabled
+        productId="00000000-0000-4000-8000-000000000001"
+        productName="Coconut copra"
+        productSlug="copra"
+      />,
+    );
+
+    const addToCart = screen.getByRole("button", { name: "Add to cart" });
+    const paySecurely = screen.getByRole("button", { name: "Pay securely" });
+
+    // Default quantity of 1 kg is within the 20 kg ceiling.
+    expect(addToCart).toBeEnabled();
+    expect(screen.queryByRole("link", { name: "Request a quotation" })).not.toBeInTheDocument();
+
+    // The ceiling is inclusive ("Direct checkout up to 20 kg").
+    fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "20" } });
+    expect(addToCart).toBeEnabled();
+    expect(screen.queryByRole("link", { name: "Request a quotation" })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "21" } });
+    expect(addToCart).toBeDisabled();
+    expect(paySecurely).toBeDisabled();
+    expect(screen.getByText(/20 kg direct-checkout limit/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Request a quotation" })).toHaveAttribute(
+      "href",
+      "/contact/?type=bulk&product=copra&quantity=21&unit=kg",
+    );
   });
 
   it("keeps enquiry-only fixture products out of direct checkout regardless of quantity", () => {

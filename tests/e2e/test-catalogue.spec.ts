@@ -27,12 +27,15 @@ test("test catalogue, currency display, quantity presets and quote boundary are 
   await page.getByRole("button", { name: "299 kg" }).click();
   await expect(page.getByRole("button", { name: "Test checkout not configured" })).toBeDisabled();
   await page.getByRole("button", { name: "300 kg" }).click();
-  await expect(page.getByText(/300 kg or more must use the quotation flow/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Test checkout not configured" })).toBeDisabled();
+  await expect(page.getByRole("link", { name: "Request a quotation" })).toHaveCount(0);
+  await page.getByRole("button", { name: "500 kg" }).click();
+  await expect(page.getByText(/Over 300 kg must use the quotation flow/)).toBeVisible();
   await expect(page.getByRole("button", { name: /Pay securely|Test checkout not configured/ }))
     .toBeDisabled();
   await expect(page.getByRole("link", { name: "Request a quotation" })).toHaveAttribute(
     "href",
-    /\/contact\/\?type=bulk&product=test-standard-dried-copra&quantity=300&unit=kg/,
+    /\/contact\/\?type=bulk&product=test-standard-dried-copra&quantity=500&unit=kg/,
   );
 
   await page.goto("/contact/");

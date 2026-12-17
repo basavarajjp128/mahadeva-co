@@ -963,6 +963,16 @@ svg {
   background: var(--color-cream);
 }
 
+.payment-checkout__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.payment-checkout__button {
+  flex: 1 1 10rem;
+}
+
 @media (max-width: 36rem) {
   .test-quantity-presets__list .button {
     flex: 1 1 6.75rem;
