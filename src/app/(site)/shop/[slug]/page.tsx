@@ -39,6 +39,7 @@ export default async function ProductDetailsPage({ params }: ProductPageProps) {
   const purchasable = Boolean(product.cartEligible && product.pricePaise);
   const stockKg = (product.stockMilliKg ?? 0) / 1000;
   const directCheckoutMaxKg = product.directCheckoutMaxKg ?? null;
+  const deliveryPerKgPaise = product.deliveryChargePaise ?? 0;
 
   const breadcrumbItems = [
     { label: "Home", href: "/" },
@@ -103,7 +104,12 @@ export default async function ProductDetailsPage({ params }: ProductPageProps) {
                   <span className="product-detail__price-unit"> / kg</span>
                 </p>
                 <p className="product-detail__price-note">
-                  Prices are per kilogram. GST and delivery are calculated at checkout.
+                  Prices are per kilogram. GST is calculated at checkout.
+                </p>
+                <p className="product-detail__delivery">
+                  {deliveryPerKgPaise > 0
+                    ? `Delivery: ${formatPaise(deliveryPerKgPaise)} / kg`
+                    : "FREE delivery"}
                 </p>
               </div>
             ) : null}
@@ -187,6 +193,7 @@ export default async function ProductDetailsPage({ params }: ProductPageProps) {
             <PaymentCheckout
               directCheckoutMaxKg={directCheckoutMaxKg}
               enabled={checkoutEnabled}
+              deliveryPerKgPaise={deliveryPerKgPaise}
               isTestData={Boolean(product.isTestData && displayPrice)}
               pricePerKgMinor={displayPrice?.pricePerKgMinor}
               priceCurrency={displayPrice?.currency}

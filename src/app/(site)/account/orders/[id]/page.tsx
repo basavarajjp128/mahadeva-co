@@ -152,6 +152,16 @@ export default async function OrderDetailPage({
                     <span className="order-item__meta">
                       {formatKgText(item.quantityKg)} × {formatPaise(item.unitPricePaise)} / kg
                     </span>
+                    <span className="order-item__delivery">
+                      Delivery:{" "}
+                      {item.deliveryTotalPaise > 0
+                        ? `${formatPaise(item.deliveryTotalPaise)}${
+                            item.deliveryChargePaise > 0
+                              ? ` (${formatPaise(item.deliveryChargePaise)} / kg)`
+                              : ""
+                          }`
+                        : "FREE"}
+                    </span>
                   </span>
                   <span className="order-item__total">{formatPaise(item.lineTotalPaise)}</span>
                 </li>
@@ -167,8 +177,8 @@ export default async function OrderDetailPage({
                 <dd>{order.discountPaise > 0 ? `− ${formatPaise(order.discountPaise)}` : "—"}</dd>
               </div>
               <div>
-                <dt>Delivery</dt>
-                <dd>{order.shippingPaise > 0 ? formatPaise(order.shippingPaise) : "Free"}</dd>
+                <dt>Total delivery</dt>
+                <dd>{order.shippingPaise > 0 ? formatPaise(order.shippingPaise) : "FREE"}</dd>
               </div>
               <div>
                 <dt>GST (5%)</dt>

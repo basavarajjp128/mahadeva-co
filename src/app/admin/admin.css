@@ -1644,3 +1644,151 @@ body {
     width: 100%;
   }
 }
+
+/* Delivery configuration ------------------------------------------------- */
+
+.admin-delivery-config {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  margin: 0;
+  padding: 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.75rem;
+  background: var(--color-cream);
+}
+
+.admin-delivery-config > legend {
+  padding: 0 0.4rem;
+  color: var(--color-brown);
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.admin-delivery-config > .admin-field__hint {
+  margin-top: -0.35rem;
+}
+
+.admin-switch {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.75rem 0.8rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.55rem;
+  background: #fff;
+  cursor: pointer;
+}
+
+.admin-switch > input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+}
+
+.admin-switch__track {
+  position: relative;
+  flex: 0 0 auto;
+  width: 2.35rem;
+  height: 1.35rem;
+  margin-top: 0.1rem;
+  border-radius: 999px;
+  background: #c9c2b3;
+  transition: background-color 140ms ease;
+}
+
+.admin-switch__thumb {
+  position: absolute;
+  top: 0.15rem;
+  left: 0.15rem;
+  width: 1.05rem;
+  height: 1.05rem;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(62 39 35 / 30%);
+  transition: transform 140ms ease;
+}
+
+.admin-switch > input:checked + .admin-switch__track {
+  background: var(--color-forest);
+}
+
+.admin-switch > input:checked + .admin-switch__track .admin-switch__thumb {
+  transform: translateX(1rem);
+}
+
+.admin-switch > input:focus-visible + .admin-switch__track {
+  outline: 2px solid var(--color-forest);
+  outline-offset: 2px;
+}
+
+.admin-switch__copy {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.admin-switch__copy strong {
+  color: var(--color-brown);
+  font-size: 0.85rem;
+}
+
+.admin-switch .admin-switch__copy span {
+  color: var(--color-muted);
+  font-size: 0.74rem;
+  line-height: 1.4;
+}
+
+/* Gallery management ------------------------------------------------------ */
+
+.admin-gallery-list {
+  display: grid;
+  gap: 1rem;
+}
+
+.admin-gallery-card {
+  display: grid;
+  grid-template-columns: minmax(11rem, 15rem) minmax(0, 1fr);
+  gap: 1rem;
+  padding: 0.9rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.65rem;
+  background: var(--color-cream);
+}
+
+.admin-gallery-card__preview {
+  display: grid;
+  align-content: start;
+  gap: 0.4rem;
+  margin: 0;
+}
+
+.admin-gallery-card__preview img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  border-radius: 0.45rem;
+  background: var(--color-cream-deep);
+  object-fit: cover;
+}
+
+.admin-gallery-card__preview figcaption {
+  color: var(--color-muted);
+  font-size: 0.72rem;
+}
+
+.admin-gallery-card__body {
+  display: grid;
+  align-content: start;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+@media (max-width: 48rem) {
+  .admin-gallery-card {
+    grid-template-columns: 1fr;
+  }
+}

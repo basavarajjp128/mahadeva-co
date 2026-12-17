@@ -97,6 +97,7 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
                   <th scope="col">Product</th>
                   <th scope="col">Category</th>
                   <th scope="col">Price</th>
+                  <th scope="col">Delivery</th>
                   <th scope="col">Stock</th>
                   <th scope="col">Status</th>
                   <th scope="col">Updated</th>
@@ -120,6 +121,20 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
                       </td>
                       <td>{product.category}</td>
                       <td>{formatMoney(product.price)}</td>
+                      <td>
+                        {product.isFreeDelivery || !product.deliveryCharge ? (
+                          <>
+                            <span className="admin-badge admin-badge--active">Free</span>
+                            {product.isFreeDelivery && product.deliveryCharge ? (
+                              <span className="admin-table__sub">
+                                Saved charge {formatMoney(product.deliveryCharge)} / kg
+                              </span>
+                            ) : null}
+                          </>
+                        ) : (
+                          <span>{formatMoney(product.deliveryCharge)} / kg</span>
+                        )}
+                      </td>
                       <td>
                         <span className={lowStock ? "admin-text-warning" : undefined}>
                           {formatKg(product.stockKg)}

@@ -56,4 +56,11 @@ export type Product = {
   directCheckoutMaxKg?: number | null;
   /** Admin-configured minimum order quantity in kg. */
   minQuantityKg?: number | null;
+  /**
+   * Effective delivery charge per kilogram in paise. Zero when the product is
+   * configured for free delivery or has no delivery charge.
+   */
+  deliveryChargePaise?: number | null;
+  /** True when the admin enabled the free-delivery override for this product. */
+  isFreeDelivery?: boolean;
 };

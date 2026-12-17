@@ -9,8 +9,21 @@ import {
   PRODUCT_IMAGE_SIZE_LABEL,
 } from "@/lib/product-image";
 
-const UPLOAD_DIR = path.join(process.cwd(), "public", "uploads", "products");
-const PUBLIC_PREFIX = "/uploads/products";
+type ManagedFolder = {
+  uploadDir: string;
+  publicPrefix: string;
+};
+
+const PRODUCT_FOLDER: ManagedFolder = {
+  uploadDir: path.join(process.cwd(), "public", "uploads", "products"),
+  publicPrefix: "/uploads/products",
+};
+
+const GALLERY_FOLDER: ManagedFolder = {
+  uploadDir: path.join(process.cwd(), "public", "uploads", "gallery"),
+  publicPrefix: "/uploads/gallery",
+};
+
 const MANAGED_FILE = /^[0-9a-f-]{36}\.(?:jpg|png|webp)$/;
 
 type ImageType = { extension: "jpg" | "png" | "webp" };
@@ -42,8 +55,7 @@ export function sniffImageType(buffer: Buffer): ImageType | null {
 export type SavedImage = { path: string };
 export type SaveImageResult = { ok: true; image: SavedImage } | { ok: false; error: string };
 
-/** Validates and stores an uploaded product photo under public/uploads/products. */
-export async function saveProductImage(file: File): Promise<SaveImageResult> {
+async function saveImage(file: File, folder: ManagedFolder): Promise<SaveImageResult> {
   if (file.size === 0) {
     return { ok: false, error: "The selected image is empty. Choose another file." };
   }
@@ -69,28 +81,52 @@ export async function saveProductImage(file: File): Promise<SaveImageResult> {
 
   const filename = `${randomUUID()}.${type.extension}`;
   try {
-    await mkdir(UPLOAD_DIR, { recursive: true });
-    await writeFile(path.join(UPLOAD_DIR, filename), buffer, { flag: "wx", mode: 0o644 });
+    await mkdir(folder.uploadDir, { recursive: true });
+    await writeFile(path.join(folder.uploadDir, filename), buffer, { flag: "wx", mode: 0o644 });
   } catch {
     return {
       ok: false,
-      error:
-        "The server could not store the image. Paste an image path or https URL instead, or ask the site owner to check write access to public/uploads/products.",
+      error: `The server could not store the image. Ask the site owner to check write access to public${folder.publicPrefix}.`,
     };
   }
 
-  return { ok: true, image: { path: `${PUBLIC_PREFIX}/${filename}` } };
+  return { ok: true, image: { path: `${folder.publicPrefix}/${filename}` } };
+}
+
+async function deleteManagedImage(
+  publicPath: string | null,
+  folder: ManagedFolder,
+): Promise<void> {
+  if (!publicPath?.startsWith(`${folder.publicPrefix}/`)) return;
+
+  const filename = publicPath.slice(folder.publicPrefix.length + 1);
+  if (!MANAGED_FILE.test(filename)) return;
+
+  await unlink(path.join(folder.uploadDir, filename)).catch(() => undefined);
+}
+
+/** Validates and stores an uploaded product photo under public/uploads/products. */
+export async function saveProductImage(file: File): Promise<SaveImageResult> {
+  return saveImage(file, PRODUCT_FOLDER);
 }
 
 /**
- * Removes an admin-uploaded image. Paths outside the managed upload folder
- * (bundled artwork, external URLs) are left untouched.
+ * Removes an admin-uploaded product image. Paths outside the managed upload
+ * folder (bundled artwork, external URLs) are left untouched.
  */
 export async function deleteManagedProductImage(publicPath: string | null): Promise<void> {
-  if (!publicPath?.startsWith(`${PUBLIC_PREFIX}/`)) return;
+  return deleteManagedImage(publicPath, PRODUCT_FOLDER);
+}
 
-  const filename = publicPath.slice(PUBLIC_PREFIX.length + 1);
-  if (!MANAGED_FILE.test(filename)) return;
+/** Validates and stores an uploaded gallery photo under public/uploads/gallery. */
+export async function saveGalleryImage(file: File): Promise<SaveImageResult> {
+  return saveImage(file, GALLERY_FOLDER);
+}
 
-  await unlink(path.join(UPLOAD_DIR, filename)).catch(() => undefined);
+/**
+ * Removes an admin-uploaded gallery image. Paths outside the managed upload
+ * folder are left untouched.
+ */
+export async function deleteManagedGalleryImage(publicPath: string | null): Promise<void> {
+  return deleteManagedImage(publicPath, GALLERY_FOLDER);
 }

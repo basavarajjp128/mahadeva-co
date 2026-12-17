@@ -19,8 +19,26 @@ describe("database-backed checkout pricing", () => {
     expect(getCheckoutPrice(product)).toMatchObject({
       currency: "INR",
       pricePerKgMinor: 3525,
+      deliveryPerKgMinor: 0,
       finalPricePolicyConfirmed: true,
       onlineCheckoutApproved: true,
+    });
+  });
+
+  it("carries the effective per-kilogram delivery charge into checkout pricing", () => {
+    const product = {
+      ...sampleProduct,
+      isSample: false,
+      price: "35.25",
+      priceCurrency: "INR",
+      priceUnit: "KG" as const,
+      supportedSalesUnits: ["KG" as const],
+      isDirectCheckoutEnabled: true,
+      deliveryChargePaise: 12_550,
+    };
+    expect(getCheckoutPrice(product)).toMatchObject({
+      pricePerKgMinor: 3525,
+      deliveryPerKgMinor: 12_550,
     });
   });
 
@@ -33,6 +51,7 @@ describe("database-backed checkout pricing", () => {
     { priceUnit: "QUINTAL" },
     { supportedSalesUnits: [] },
     { price: "35.255" },
+    { deliveryChargePaise: -1 },
   ])("keeps unapproved or unsupported product price out of checkout: %o", (changes) => {
     const product = {
       ...sampleProduct,

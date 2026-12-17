@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useActionState, useState, type ChangeEvent } from "react";
 import { createProductAction } from "@/app/admin/(dashboard)/products/actions";
+import { ProductDeliveryFields } from "@/components/admin/product-delivery-fields";
 import { ProductImageUpload } from "@/components/admin/product-image-upload";
 import { AdminAlert, AdminField } from "@/components/admin/ui";
 import { slugify } from "@/lib/slug";
@@ -115,6 +116,13 @@ export function NewProductForm({ categories }: { categories: CategoryChoice[] })
           />
         </AdminField>
       </div>
+
+      <ProductDeliveryFields
+        errors={{
+          deliveryCharge: state.fieldErrors?.deliveryCharge,
+          isFreeDelivery: state.fieldErrors?.isFreeDelivery,
+        }}
+      />
 
       <AdminField
         error={state.fieldErrors?.description}

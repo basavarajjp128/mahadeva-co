@@ -37,6 +37,30 @@ export function priceDecimalToPaise(value: string): number | null {
   return Number(paise);
 }
 
+/**
+ * Parse a non-negative delivery charge decimal ("0.00", "100", "99.50") into
+ * integer paise. Zero is valid: it means free delivery.
+ */
+export function deliveryChargeToPaise(value: string | null | undefined): number | null {
+  if (!value) return null;
+  const match = /^(0|[1-9]\d*)(?:\.(\d{1,2}))?$/.exec(value.trim());
+  if (!match) return null;
+  const paise = BigInt(match[1]) * 100n + BigInt((match[2] ?? "").padEnd(2, "0") || "0");
+  if (paise < 0n || paise > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+  return Number(paise);
+}
+
+/** Effective per-unit delivery: free-delivery overrides any configured charge. */
+export function effectiveDeliveryChargePaise(
+  configuredDeliveryPaise: number | null | undefined,
+  isFreeDelivery: boolean,
+): number {
+  if (isFreeDelivery) return 0;
+  return Number.isSafeInteger(configuredDeliveryPaise) && (configuredDeliveryPaise ?? 0) > 0
+    ? (configuredDeliveryPaise as number)
+    : 0;
+}
+
 /** Parse a decimal quantity string into thousandths of a kilogram. */
 export function quantityStringToMilliKg(value: string): number | null {
   const match = /^(0|[1-9]\d{0,8})(?:\.(\d{1,3}))?$/.exec(value.trim());
@@ -55,6 +79,15 @@ export function lineTotalPaise(unitPricePaise: number, milliKg: number): number 
   if (!Number.isSafeInteger(unitPricePaise) || unitPricePaise <= 0) return 0;
   if (!Number.isSafeInteger(milliKg) || milliKg <= 0) return 0;
   const total = (BigInt(unitPricePaise) * BigInt(milliKg) + 500n) / 1000n;
+  if (total > BigInt(Number.MAX_SAFE_INTEGER)) return 0;
+  return Number(total);
+}
+
+/** Multiply an effective per-kilogram delivery charge by the ordered quantity. */
+export function lineDeliveryPaise(unitDeliveryPaise: number, milliKg: number): number {
+  if (!Number.isSafeInteger(unitDeliveryPaise) || unitDeliveryPaise <= 0) return 0;
+  if (!Number.isSafeInteger(milliKg) || milliKg <= 0) return 0;
+  const total = (BigInt(unitDeliveryPaise) * BigInt(milliKg) + 500n) / 1000n;
   if (total > BigInt(Number.MAX_SAFE_INTEGER)) return 0;
   return Number(total);
 }

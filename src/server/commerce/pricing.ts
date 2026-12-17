@@ -1,26 +1,27 @@
 import "server-only";
 
-import { lineTotalPaise } from "@/server/commerce/money";
+import { lineDeliveryPaise, lineTotalPaise } from "@/server/commerce/money";
 
 /**
  * Commercial rules for direct online orders.
  *
- * Copra is a wholesale commodity: prices are per kilogram, GST is charged at
- * 5% and delivery is quoted as a flat fee that is waived on larger baskets.
+ * Copra is a wholesale commodity: prices and delivery are configured per
+ * kilogram on each product, and GST is charged at 5% on the item subtotal.
  * Keep these values server-side so a client can never choose its own totals.
  */
 export const TAX_RATE_BPS = 500;
-export const FREE_SHIPPING_THRESHOLD_PAISE = 2_500_000; // ₹25,000
-export const FLAT_SHIPPING_PAISE = 50_000; // ₹500
 
 export type PricedLine = {
   unitPricePaise: number;
   milliKg: number;
+  /** Effective per-kilogram delivery charge in paise (0 for free delivery). */
+  unitDeliveryPaise?: number;
 };
 
 export type Totals = {
   subtotalPaise: number;
   discountPaise: number;
+  /** Total delivery across every cart/order line. */
   shippingPaise: number;
   taxPaise: number;
   totalPaise: number;
@@ -32,10 +33,10 @@ export function calculateTotals(lines: PricedLine[]): Totals {
     0,
   );
   const discountPaise = 0;
-  const shippingPaise =
-    subtotalPaise === 0 || subtotalPaise >= FREE_SHIPPING_THRESHOLD_PAISE
-      ? 0
-      : FLAT_SHIPPING_PAISE;
+  const shippingPaise = lines.reduce(
+    (sum, line) => sum + lineDeliveryPaise(line.unitDeliveryPaise ?? 0, line.milliKg),
+    0,
+  );
   const taxable = Math.max(0, subtotalPaise - discountPaise);
   const taxPaise = Math.round((taxable * TAX_RATE_BPS) / 10_000);
 

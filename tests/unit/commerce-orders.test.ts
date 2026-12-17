@@ -68,7 +68,21 @@ describe("order view snapshots", () => {
     trackingUrl: "https://courier.example/track/TRACK123",
     placedAt: new Date("2026-01-01T10:00:00.000Z"),
     updatedAt: new Date("2026-01-02T10:00:00.000Z"),
-    items: [],
+    items: [
+      {
+        id: "00000000-0000-4000-8000-000000000011",
+        productId: "00000000-0000-4000-8000-000000000012",
+        productName: "Coconut copra",
+        productSlug: "coconut-copra",
+        imagePath: null,
+        unit: "kg",
+        quantityKg: "1.000",
+        unitPricePaise: 40_000,
+        deliveryChargePaise: 10_000,
+        lineTotalPaise: 40_000,
+        deliveryTotalPaise: 10_000,
+      },
+    ],
     payments: [],
   };
 
@@ -79,6 +93,17 @@ describe("order view snapshots", () => {
       url: "https://courier.example/track/TRACK123",
     });
     expect(view.canCancel).toBe(false);
+  });
+
+  it("exposes the stored per-item delivery snapshot and order delivery total", () => {
+    const view = toOrderView(base);
+    expect(view.shippingPaise).toBe(50_000);
+    expect(view.items[0]).toMatchObject({
+      unitPricePaise: 40_000,
+      deliveryChargePaise: 10_000,
+      lineTotalPaise: 40_000,
+      deliveryTotalPaise: 10_000,
+    });
   });
 
   it("returns null tracking when the courier has not been recorded", () => {

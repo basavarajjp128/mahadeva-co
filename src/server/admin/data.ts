@@ -22,6 +22,8 @@ export type ProductSummary = {
   price: number | null;
   stockKg: number | null;
   lowStockThresholdKg: number | null;
+  deliveryCharge: number | null;
+  isFreeDelivery: boolean;
 };
 
 type ProductSummaryRow = {
@@ -35,6 +37,8 @@ type ProductSummaryRow = {
   price: Numeric;
   stock_kg: Numeric;
   low_stock_threshold_kg: Numeric;
+  delivery_charge: Numeric;
+  is_free_delivery: boolean;
 };
 
 function toProductSummary(row: ProductSummaryRow): ProductSummary {
@@ -49,6 +53,8 @@ function toProductSummary(row: ProductSummaryRow): ProductSummary {
     price: toNumber(row.price),
     stockKg: toNumber(row.stock_kg),
     lowStockThresholdKg: toNumber(row.low_stock_threshold_kg),
+    deliveryCharge: toNumber(row.delivery_charge),
+    isFreeDelivery: row.is_free_delivery,
   };
 }
 
@@ -64,7 +70,9 @@ export async function listProducts(search = ""): Promise<ProductSummary[]> {
       p.updated_at,
       current_price.price_per_kg::text as price,
       i.stock_kg::text as stock_kg,
-      i.low_stock_threshold_kg::text as low_stock_threshold_kg
+      i.low_stock_threshold_kg::text as low_stock_threshold_kg,
+      p.delivery_charge::text as delivery_charge,
+      p.is_free_delivery
     from public.products p
     left join public.product_categories c on c.id = p.category_id
     left join public.product_inventory i on i.product_id = p.id
@@ -148,7 +156,9 @@ export async function getProductDetail(id: string): Promise<ProductDetail | null
       current_price.currency as price_currency,
       current_price.price_per_kg::text as price,
       i.stock_kg::text as stock_kg,
-      i.low_stock_threshold_kg::text as low_stock_threshold_kg
+      i.low_stock_threshold_kg::text as low_stock_threshold_kg,
+      p.delivery_charge::text as delivery_charge,
+      p.is_free_delivery
     from public.products p
     left join public.product_categories c on c.id = p.category_id
     left join public.product_inventory i on i.product_id = p.id
@@ -254,11 +264,14 @@ export async function listInventory(): Promise<InventoryItem[]> {
       p.name,
       p.slug,
       p.category,
+      p.category_id,
       p.is_active,
       p.updated_at,
       current_price.price_per_kg::text as price,
       i.stock_kg::text as stock_kg,
       i.low_stock_threshold_kg::text as low_stock_threshold_kg,
+      p.delivery_charge::text as delivery_charge,
+      p.is_free_delivery,
       i.updated_at as inventory_updated_at
     from public.products p
     left join public.product_inventory i on i.product_id = p.id

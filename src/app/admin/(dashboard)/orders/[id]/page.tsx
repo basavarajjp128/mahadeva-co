@@ -105,6 +105,16 @@ export default async function AdminOrderDetailPage({
                   <span className="admin-table__sub">
                     {formatKgText(item.quantityKg)} × {formatPaise(item.unitPricePaise)} / kg
                   </span>
+                  <span className="admin-table__sub">
+                    Delivery:{" "}
+                    {item.deliveryTotalPaise > 0
+                      ? `${formatPaise(item.deliveryTotalPaise)}${
+                          item.deliveryChargePaise > 0
+                            ? ` (${formatPaise(item.deliveryChargePaise)} / kg)`
+                            : ""
+                        }`
+                      : "FREE"}
+                  </span>
                 </span>
                 <span>{formatPaise(item.lineTotalPaise)}</span>
               </li>
@@ -120,8 +130,8 @@ export default async function AdminOrderDetailPage({
               <dd>{formatPaise(order.discountPaise)}</dd>
             </div>
             <div>
-              <dt>Delivery</dt>
-              <dd>{formatPaise(order.shippingPaise)}</dd>
+              <dt>Total delivery</dt>
+              <dd>{order.shippingPaise > 0 ? formatPaise(order.shippingPaise) : "FREE"}</dd>
             </div>
             <div>
               <dt>GST</dt>

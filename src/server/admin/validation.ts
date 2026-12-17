@@ -165,6 +165,15 @@ const categorySlug = z
       .max(80, "Use 80 characters or fewer."),
   );
 
+export const deliveryChargeSchema = z
+  .string()
+  .trim()
+  .regex(/^\d+(\.\d{1,2})?$/, "Enter a delivery charge with up to 2 decimals.")
+  .refine(
+    (value) => Number(value) >= 0 && Number(value) <= 10_000_000,
+    "Delivery charge must be between 0 and 10,000,000.",
+  );
+
 export const productUpdateSchema = z.object({
   name: z
     .string()
@@ -186,6 +195,8 @@ export const productUpdateSchema = z.object({
   imageAlt: z.string().trim().max(160, "Use 160 characters or fewer."),
   isActive: z.boolean(),
   isSample: z.boolean(),
+  deliveryCharge: deliveryChargeSchema,
+  isFreeDelivery: z.boolean(),
 });
 
 export const optionalPriceSchema = z
@@ -303,6 +314,20 @@ export const purchaseRuleSchema = z
 export const gradeSchema = z.object({
   name: z.string().trim().min(1, "Enter a grade name.").max(60, "Use 60 characters or fewer."),
   description: z.string().trim().max(500, "Use 500 characters or fewer."),
+});
+
+export const galleryItemSchema = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(2, "Enter a gallery title.")
+    .max(120, "Use 120 characters or fewer."),
+  description: z
+    .string()
+    .trim()
+    .min(2, "Enter a description for this gallery image.")
+    .max(600, "Use 600 characters or fewer."),
+  altText: z.string().trim().max(160, "Use 160 characters or fewer."),
 });
 
 export const inventorySchema = z.object({

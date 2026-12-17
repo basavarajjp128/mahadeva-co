@@ -4,6 +4,8 @@ import { isTestCatalogueEnabled } from "@/data/catalogue";
 import { testProducts } from "@/data/test-products";
 import { getPrismaClient } from "@/server/prisma";
 import {
+  deliveryChargeToPaise,
+  effectiveDeliveryChargePaise,
   formatKg,
   priceDecimalToPaise,
   quantityStringToMilliKg,
@@ -28,6 +30,8 @@ const catalogueSelect = {
   image: true,
   imageAlt: true,
   isDirectCheckoutEnabled: true,
+  deliveryCharge: true,
+  isFreeDelivery: true,
 } satisfies Prisma.ProductSelect;
 
 type CatalogueRow = Pick<
@@ -43,6 +47,8 @@ type CatalogueRow = Pick<
   | "image"
   | "imageAlt"
   | "isDirectCheckoutEnabled"
+  | "deliveryCharge"
+  | "isFreeDelivery"
 >;
 
 type TaxonomyCategory = {
@@ -302,6 +308,13 @@ function toCatalogueProduct(row: CatalogueRow, commerce: CommerceInfo | undefine
     checkoutIssue = "Out of stock";
   }
 
+  const configuredDeliveryPaise =
+    deliveryChargeToPaise(row.deliveryCharge?.toString() ?? "0") ?? 0;
+  const deliveryChargePaise = effectiveDeliveryChargePaise(
+    configuredDeliveryPaise,
+    row.isFreeDelivery,
+  );
+
   return {
     id: row.id,
     slug: row.slug,
@@ -327,6 +340,8 @@ function toCatalogueProduct(row: CatalogueRow, commerce: CommerceInfo | undefine
     checkoutIssue,
     directCheckoutMaxKg: commerce?.directCheckoutMaxKg ?? null,
     minQuantityKg: commerce?.minQuantityKg ?? null,
+    deliveryChargePaise,
+    isFreeDelivery: row.isFreeDelivery,
     ...(stockKg && isInStock ? { packagingInformation: `In stock: ${formatKg(stockMilliKg)} kg` } : {}),
   };
 }

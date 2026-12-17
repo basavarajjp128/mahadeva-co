@@ -28,7 +28,11 @@ export type OrderItemView = {
   unit: string;
   quantityKg: string;
   unitPricePaise: number;
+  /** Applicable per-kilogram delivery charge snapshot in paise. */
+  deliveryChargePaise: number;
   lineTotalPaise: number;
+  /** Delivery total for this line snapshot in paise. */
+  deliveryTotalPaise: number;
 };
 
 export type OrderView = {
@@ -181,7 +185,9 @@ type OrderWithRelations = {
     unit: string;
     quantityKg: unknown;
     unitPricePaise: number;
+    deliveryChargePaise: number;
     lineTotalPaise: number;
+    deliveryTotalPaise: number;
   }>;
   payments: Array<{
     id: string;
@@ -246,7 +252,9 @@ export function toOrderView(order: OrderWithRelations): OrderView {
       unit: item.unit,
       quantityKg: String(item.quantityKg),
       unitPricePaise: item.unitPricePaise,
+      deliveryChargePaise: item.deliveryChargePaise,
       lineTotalPaise: item.lineTotalPaise,
+      deliveryTotalPaise: item.deliveryTotalPaise,
     })),
     placedAt: toIso(order.placedAt),
     updatedAt: toIso(order.updatedAt),
@@ -502,6 +510,7 @@ export async function createOrderRecord(input: {
     draft.lines.map((line) => ({
       unitPricePaise: line.unitPricePaise,
       milliKg: line.quantityMilliKg,
+      unitDeliveryPaise: line.deliveryChargePaise ?? 0,
     })),
   );
 
@@ -554,7 +563,9 @@ export async function createOrderRecord(input: {
                 unit: "kg",
                 quantityKg: line.quantityKg,
                 unitPricePaise: line.unitPricePaise,
+                deliveryChargePaise: line.deliveryChargePaise ?? 0,
                 lineTotalPaise: line.lineTotalPaise,
+                deliveryTotalPaise: line.lineDeliveryPaise ?? 0,
               })),
             },
             payments: {
@@ -705,7 +716,9 @@ const orderWithRelationsSelect = {
       unit: true,
       quantityKg: true,
       unitPricePaise: true,
+      deliveryChargePaise: true,
       lineTotalPaise: true,
+      deliveryTotalPaise: true,
     },
     orderBy: { id: "asc" },
   },

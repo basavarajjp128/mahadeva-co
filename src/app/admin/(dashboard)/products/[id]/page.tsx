@@ -11,6 +11,7 @@ import {
 } from "@/app/admin/(dashboard)/products/actions";
 import { ConfirmSubmitButton } from "@/components/admin/confirm-submit";
 import { AdminAlert, AdminField, AdminPageHeader } from "@/components/admin/ui";
+import { ProductDeliveryFields } from "@/components/admin/product-delivery-fields";
 import { ProductImageUpload } from "@/components/admin/product-image-upload";
 import { canEdit, requireAdmin } from "@/server/admin/auth";
 import { listCategoryChoices } from "@/server/admin/categories";
@@ -213,6 +214,11 @@ export default async function AdminProductPage({ params, searchParams }: PagePro
                   </span>
                 </label>
               </div>
+
+              <ProductDeliveryFields
+                defaultCharge={(product.deliveryCharge ?? 0).toFixed(2)}
+                defaultFreeDelivery={product.isFreeDelivery}
+              />
 
               <AdminField
                 hint="Shown on the product page and in enquiry summaries."
@@ -456,6 +462,18 @@ export default async function AdminProductPage({ params, searchParams }: PagePro
               <div>
                 <dt>Currency</dt>
                 <dd>{product.currency ?? "INR"}</dd>
+              </div>
+              <div>
+                <dt>Delivery charge</dt>
+                <dd>{formatMoney(product.deliveryCharge)} / kg</dd>
+              </div>
+              <div>
+                <dt>Effective delivery</dt>
+                <dd>
+                  {product.isFreeDelivery || !product.deliveryCharge
+                    ? "Free"
+                    : `${formatMoney(product.deliveryCharge)} / kg`}
+                </dd>
               </div>
             </dl>
           </section>

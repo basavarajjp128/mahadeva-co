@@ -7,6 +7,8 @@ export type VerifiedPrice = {
   currency: string;
   /** Integer minor currency units charged per kilogram. */
   pricePerKgMinor: number;
+  /** Effective integer minor units of delivery charged per kilogram. */
+  deliveryPerKgMinor: number;
   finalPricePolicyConfirmed: boolean;
   onlineCheckoutApproved: boolean;
 };
@@ -36,9 +38,18 @@ export function getVerifiedPrice(product: Product | null): VerifiedPrice | null 
   const pricePerKgMinor = parseInrPerKilogramMinor(product.price);
   if (pricePerKgMinor === null) return null;
 
+  const deliveryPerKgMinor = product.deliveryChargePaise ?? 0;
+  if (
+    !Number.isSafeInteger(deliveryPerKgMinor) ||
+    deliveryPerKgMinor < 0
+  ) {
+    return null;
+  }
+
   return {
     currency: "INR",
     pricePerKgMinor,
+    deliveryPerKgMinor,
     finalPricePolicyConfirmed: true,
     onlineCheckoutApproved: true,
   };
@@ -52,6 +63,7 @@ export function getDisplayPrice(product: Product | null): VerifiedPrice | null {
     return {
       currency: testPrice.currency,
       pricePerKgMinor: testPrice.pricePerKgMinor,
+      deliveryPerKgMinor: 0,
       finalPricePolicyConfirmed: false,
       onlineCheckoutApproved: testPrice.directCheckoutAllowed,
     };
@@ -68,6 +80,7 @@ export function getCheckoutPrice(product: Product | null): VerifiedPrice | null 
       ? {
           currency: testPrice.currency,
           pricePerKgMinor: testPrice.pricePerKgMinor,
+          deliveryPerKgMinor: 0,
           finalPricePolicyConfirmed: true,
           onlineCheckoutApproved: true,
         }

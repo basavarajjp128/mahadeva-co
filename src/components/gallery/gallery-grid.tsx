@@ -1,10 +1,10 @@
 import Image from "next/image";
-import { galleryItems } from "@/data/gallery";
+import { galleryItems, type GalleryItem } from "@/data/gallery";
 
-export function GalleryGrid() {
+export function GalleryGrid({ items = galleryItems }: { items?: GalleryItem[] }) {
   return (
     <div className="gallery-grid">
-      {galleryItems.map((item) => (
+      {items.map((item) => (
         <figure className="gallery-card" data-reveal key={item.id}>
           {item.image ? (
             <>

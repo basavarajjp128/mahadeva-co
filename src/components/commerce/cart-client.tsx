@@ -153,6 +153,12 @@ export function CartClient({
                         {line.name}
                       </Link>
                       <p className="cart-line__unit">{formatPaise(line.unitPricePaise)} / kg</p>
+                      <p className="cart-line__delivery">
+                        Delivery:{" "}
+                        {line.lineDeliveryPaise > 0
+                          ? formatPaise(line.lineDeliveryPaise)
+                          : "FREE"}
+                      </p>
                     </div>
                     <p className="cart-line__total">{formatPaise(line.lineTotalPaise)}</p>
                   </div>
@@ -252,8 +258,10 @@ export function CartClient({
             <dd>{cart.totals.discountPaise > 0 ? `− ${formatPaise(cart.totals.discountPaise)}` : "—"}</dd>
           </div>
           <div>
-            <dt>Delivery</dt>
-            <dd>{cart.totals.shippingPaise > 0 ? formatPaise(cart.totals.shippingPaise) : "Free"}</dd>
+            <dt>Total delivery</dt>
+            <dd>
+              {cart.totals.shippingPaise > 0 ? formatPaise(cart.totals.shippingPaise) : "FREE"}
+            </dd>
           </div>
           <div>
             <dt>GST (5%)</dt>
@@ -265,8 +273,8 @@ export function CartClient({
           </div>
         </dl>
         <p className="cart-summary__note">
-          Free delivery on orders of {formatPaise(2_500_000)} or more. Totals are recalculated by
-          the server at checkout.
+          Delivery is calculated per product and quantity. Totals are recalculated by the server at
+          checkout.
         </p>
         {cart.hasIssues ? (
           <p className="commerce-alert commerce-alert--error" role="alert">

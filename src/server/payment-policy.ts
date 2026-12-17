@@ -64,6 +64,28 @@ export function calculateAmountMinor(
   return Number(roundedMinor);
 }
 
+/**
+ * Round the exact delivery charge for a quantity to the nearest paise.
+ * A zero or negative rate (free delivery) always produces zero.
+ */
+export function calculateDeliveryAmountMinor(
+  milliKilograms: bigint,
+  deliveryPerKgMinor: number,
+): number | null {
+  if (
+    milliKilograms <= BigInt(0) ||
+    !Number.isSafeInteger(deliveryPerKgMinor) ||
+    deliveryPerKgMinor < 0
+  ) {
+    return null;
+  }
+  if (deliveryPerKgMinor === 0) return 0;
+  const numerator = milliKilograms * BigInt(deliveryPerKgMinor);
+  const roundedMinor = (numerator + FIVE_HUNDRED) / ONE_THOUSAND;
+  if (roundedMinor < BigInt(0) || roundedMinor > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+  return Number(roundedMinor);
+}
+
 export function isSupportedPaymentUnit(unit: unknown): unit is QuantityUnit {
   return typeof unit === "string" && isQuantityUnit(unit);
 }

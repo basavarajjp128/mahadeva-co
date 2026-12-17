@@ -5,7 +5,10 @@ import { cookies } from "next/headers";
 import { getCurrentCustomer } from "@/server/customer-auth";
 import { commerceSecret } from "@/server/commerce/secret";
 import {
+  deliveryChargeToPaise,
+  effectiveDeliveryChargePaise,
   formatKg,
+  lineDeliveryPaise,
   lineTotalPaise,
   priceDecimalToPaise,
   quantityStringToMilliKg,
@@ -37,6 +40,10 @@ export type CartLineView = {
   imageAlt: string;
   unitPricePaise: number;
   lineTotalPaise: number;
+  /** Effective per-kilogram delivery charge snapshot in paise. */
+  deliveryChargePaise: number;
+  /** Delivery charge for this line (effective per-kg charge × quantity). */
+  lineDeliveryPaise: number;
   quantityKg: string;
   quantityMilliKg: number;
   stockKg: string;
@@ -66,6 +73,7 @@ type ProductCommerce = {
   isActive: boolean;
   checkoutEnabled: boolean;
   unitPricePaise: number | null;
+  deliveryChargePaise: number;
   stockMilliKg: number;
   categoryActive: boolean;
 };
@@ -188,6 +196,8 @@ async function loadProductCommerce(ids: string[]): Promise<Map<string, ProductCo
         imageAlt: true,
         isActive: true,
         isDirectCheckoutEnabled: true,
+        deliveryCharge: true,
+        isFreeDelivery: true,
         categoryRef: { select: { isActive: true, parent: { select: { isActive: true } } } },
       },
     }),
@@ -218,6 +228,8 @@ async function loadProductCommerce(ids: string[]): Promise<Map<string, ProductCo
   const map = new Map<string, ProductCommerce>();
   for (const product of products) {
     const pricePaise = priceByProduct.get(product.id) ?? null;
+    const configuredDeliveryPaise =
+      deliveryChargeToPaise(product.deliveryCharge?.toString() ?? "0") ?? 0;
     map.set(product.id, {
       id: product.id,
       slug: product.slug,
@@ -227,6 +239,10 @@ async function loadProductCommerce(ids: string[]): Promise<Map<string, ProductCo
       isActive: product.isActive,
       checkoutEnabled: product.isDirectCheckoutEnabled,
       unitPricePaise: pricePaise,
+      deliveryChargePaise: effectiveDeliveryChargePaise(
+        configuredDeliveryPaise,
+        product.isFreeDelivery,
+      ),
       stockMilliKg: stockByProduct.get(product.id) ?? 0,
       categoryActive:
         product.categoryRef === null
@@ -270,6 +286,7 @@ export async function getCartView(): Promise<CartView> {
     const quantityText = item.quantityKg.toString();
     const quantityMilliKg = quantityStringToMilliKg(quantityText) ?? 0;
     const price = product?.unitPricePaise ?? 0;
+    const deliveryCharge = product?.deliveryChargePaise ?? 0;
     const stock = product?.stockMilliKg ?? 0;
     const state = availability(product);
     let issue = state.issue;
@@ -285,6 +302,8 @@ export async function getCartView(): Promise<CartView> {
       imageAlt: product?.imageAlt || "Product image",
       unitPricePaise: price,
       lineTotalPaise: lineTotalPaise(price, quantityMilliKg),
+      deliveryChargePaise: deliveryCharge,
+      lineDeliveryPaise: lineDeliveryPaise(deliveryCharge, quantityMilliKg),
       quantityKg: quantityText,
       quantityMilliKg,
       stockKg: formatKg(stock),
@@ -297,7 +316,11 @@ export async function getCartView(): Promise<CartView> {
 
   const priced = lines
     .filter((line) => line.unitPricePaise > 0)
-    .map((line) => ({ unitPricePaise: line.unitPricePaise, milliKg: line.quantityMilliKg }));
+    .map((line) => ({
+      unitPricePaise: line.unitPricePaise,
+      milliKg: line.quantityMilliKg,
+      unitDeliveryPaise: line.deliveryChargePaise,
+    }));
   const totalMilliKg = lines.reduce((sum, line) => sum + line.quantityMilliKg, 0);
 
   return {

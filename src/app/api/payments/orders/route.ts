@@ -4,6 +4,7 @@ import { quantityUnits } from "@/lib/quantity";
 import { getCheckoutPrice } from "@/server/payment-pricing";
 import {
   calculateAmountMinor,
+  calculateDeliveryAmountMinor,
   directCheckoutLimitMilliKg,
   isEligibleForDirectCheckout,
   parsePaymentQuantity,
@@ -73,13 +74,22 @@ export async function POST(request: Request): Promise<Response> {
     );
   }
 
-  const amountPaise = calculateAmountMinor(quantity.milliKilograms, price.pricePerKgMinor);
-  if (amountPaise === null) {
+  const subtotalPaise = calculateAmountMinor(quantity.milliKilograms, price.pricePerKgMinor);
+  const deliveryTotalPaise = calculateDeliveryAmountMinor(
+    quantity.milliKilograms,
+    price.deliveryPerKgMinor,
+  );
+  if (
+    subtotalPaise === null ||
+    deliveryTotalPaise === null ||
+    !Number.isSafeInteger(subtotalPaise + deliveryTotalPaise)
+  ) {
     return paymentError(
       422,
       "The requested quantity cannot be priced. Please request a quotation.",
     );
   }
+  const amountPaise = subtotalPaise + deliveryTotalPaise;
 
   const rateLimit = await consumeOrderRateLimit(request, config);
   if (rateLimit === "limited")
@@ -100,6 +110,9 @@ export async function POST(request: Request): Promise<Response> {
         productSlug: product.slug,
         quantityKilograms: kilograms,
         unitPricePaise: price.pricePerKgMinor,
+        subtotalPaise,
+        deliveryChargePaise: price.deliveryPerKgMinor,
+        deliveryTotalPaise,
         amountPaise,
         currency: price.currency,
         status: "CREATED",

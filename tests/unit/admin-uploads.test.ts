@@ -1,9 +1,16 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
 import { PRODUCT_IMAGE_MAX_BYTES } from "@/lib/product-image";
-import { saveProductImage, sniffImageType } from "@/server/admin/uploads";
+import {
+  deleteManagedGalleryImage,
+  saveGalleryImage,
+  saveProductImage,
+  sniffImageType,
+} from "@/server/admin/uploads";
 
 const jpegBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
 const pngBytes = Buffer.concat([
@@ -51,5 +58,23 @@ describe("sniffImageType", () => {
     );
     expect(oversized).toMatchObject({ ok: false });
     if (!oversized.ok) expect(oversized.error).toMatch(/5 MB/);
+  });
+
+  it("stores gallery uploads under the managed gallery folder and cleans them up", async () => {
+    const saved = await saveGalleryImage(makeFile(jpegBytes, "gallery.jpg"));
+    expect(saved).toMatchObject({ ok: true });
+    if (!saved.ok) return;
+
+    expect(saved.image.path).toMatch(/^\/uploads\/gallery\/[0-9a-f-]{36}\.jpg$/);
+    const storedPath = join(process.cwd(), "public", saved.image.path.slice(1));
+    try {
+      expect(existsSync(storedPath)).toBe(true);
+    } finally {
+      await deleteManagedGalleryImage(saved.image.path);
+    }
+    expect(existsSync(storedPath)).toBe(false);
+
+    // Paths outside the managed gallery folder are ignored.
+    await deleteManagedGalleryImage("/uploads/gallery/../../package.json");
   });
 });

@@ -325,6 +325,10 @@ export function CheckoutClient({
                 <span className="checkout-summary__qty">
                   {formatKgText(line.quantityMilliKg / 1000)} × {formatPaise(line.unitPricePaise)}/kg
                 </span>
+                <span className="checkout-summary__delivery">
+                  Delivery:{" "}
+                  {line.lineDeliveryPaise > 0 ? formatPaise(line.lineDeliveryPaise) : "FREE"}
+                </span>
               </span>
               <span className="checkout-summary__line">{formatPaise(line.lineTotalPaise)}</span>
             </li>
@@ -342,8 +346,10 @@ export function CheckoutClient({
             </dd>
           </div>
           <div>
-            <dt>Delivery</dt>
-            <dd>{cart.totals.shippingPaise > 0 ? formatPaise(cart.totals.shippingPaise) : "Free"}</dd>
+            <dt>Total delivery</dt>
+            <dd>
+              {cart.totals.shippingPaise > 0 ? formatPaise(cart.totals.shippingPaise) : "FREE"}
+            </dd>
           </div>
           <div>
             <dt>GST (5%)</dt>

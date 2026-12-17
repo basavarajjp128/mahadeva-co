@@ -15,6 +15,11 @@ const items = [
     path: "M21 8.5 12 3 3 8.5 12 14l9-5.5ZM3 8.5v7L12 21l9-5.5v-7M12 14v7",
   },
   {
+    href: "/admin/gallery/",
+    label: "Gallery Management",
+    path: "M4 5h16v14H4V5Zm2 10 4-4 3 3 2-2 5 5M8 9.5a1 1 0 1 0 2 0 1 1 0 0 0-2 0Z",
+  },
+  {
     href: "/admin/categories/",
     label: "Categories",
     path: "M4 5h6l2 2h8v12H4V5Zm4 8h8M8 9h3",

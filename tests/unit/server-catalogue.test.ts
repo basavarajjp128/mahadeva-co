@@ -33,6 +33,8 @@ const databaseProduct = {
   imageAlt: null,
   packagingInformation: null,
   isDirectCheckoutEnabled: false,
+  deliveryCharge: "0",
+  isFreeDelivery: false,
 };
 
 describe("server catalogue queries", () => {
@@ -67,6 +69,8 @@ describe("server catalogue queries", () => {
         image: true,
         imageAlt: true,
         isDirectCheckoutEnabled: true,
+        deliveryCharge: true,
+        isFreeDelivery: true,
       },
     });
     expect(products).toEqual([
@@ -78,6 +82,8 @@ describe("server catalogue queries", () => {
         price: null,
         isActive: true,
         isSample: false,
+        deliveryChargePaise: 0,
+        isFreeDelivery: false,
       }),
     ]);
   });
@@ -99,8 +105,33 @@ describe("server catalogue queries", () => {
         image: true,
         imageAlt: true,
         isDirectCheckoutEnabled: true,
+        deliveryCharge: true,
+        isFreeDelivery: true,
       },
     });
+  });
+
+  it("maps configured and free delivery per product", async () => {
+    vi.stubEnv("ENABLE_PAYMENT_TEST_DATA", "false");
+    catalogueDb.product.findMany.mockResolvedValue([
+      { ...databaseProduct, slug: "paid", deliveryCharge: "125.50", isFreeDelivery: false },
+      { ...databaseProduct, slug: "free", deliveryCharge: "125.50", isFreeDelivery: true },
+      { ...databaseProduct, slug: "zero", deliveryCharge: "0.00", isFreeDelivery: false },
+    ]);
+
+    const products = await getActiveProducts();
+
+    expect(
+      products.map((product) => ({
+        slug: product.slug,
+        deliveryChargePaise: product.deliveryChargePaise,
+        isFreeDelivery: product.isFreeDelivery,
+      })),
+    ).toEqual([
+      { slug: "paid", deliveryChargePaise: 12_550, isFreeDelivery: false },
+      { slug: "free", deliveryChargePaise: 0, isFreeDelivery: true },
+      { slug: "zero", deliveryChargePaise: 0, isFreeDelivery: false },
+    ]);
   });
 
   it("uses admin-managed image paths and alt text when present", async () => {

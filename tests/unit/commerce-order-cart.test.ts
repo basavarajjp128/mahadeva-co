@@ -120,6 +120,8 @@ function orderDraft() {
         imageAlt: "Dried coconut",
         unitPricePaise: 40_000,
         lineTotalPaise: 40_000,
+        deliveryChargePaise: 10_000,
+        lineDeliveryPaise: 10_000,
         quantityKg: "1.000",
         quantityMilliKg: 1_000,
         stockKg: "10.000",
@@ -146,6 +148,34 @@ beforeEach(() => {
   tx.cart.findUnique.mockResolvedValue({ id: "00000000-0000-4000-8000-000000000010" });
   tx.payment.count.mockResolvedValue(0);
   prisma.order.findUnique.mockResolvedValue(dbOrder());
+});
+
+describe("order delivery snapshots", () => {
+  it("stores per-item delivery and the server-calculated order totals", async () => {
+    await createOrderRecord({ draft: orderDraft(), paymentMethod: "COD" });
+
+    expect(tx.order.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          subtotalPaise: 40_000,
+          shippingPaise: 10_000,
+          taxPaise: 2_000,
+          totalPaise: 52_000,
+          items: {
+            create: [
+              expect.objectContaining({
+                unitPricePaise: 40_000,
+                deliveryChargePaise: 10_000,
+                lineTotalPaise: 40_000,
+                deliveryTotalPaise: 10_000,
+                quantityKg: "1.000",
+              }),
+            ],
+          },
+        }),
+      }),
+    );
+  });
 });
 
 describe("cart persistence around order creation", () => {

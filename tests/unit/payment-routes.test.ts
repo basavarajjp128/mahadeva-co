@@ -194,6 +194,79 @@ describe("payment route boundaries", () => {
     );
   });
 
+  it("adds the product delivery charge to the server-calculated Razorpay amount", async () => {
+    getCheckoutProductBySlug.mockResolvedValueOnce({
+      ...sampleProduct,
+      isSample: false,
+      price: "1500.00",
+      priceCurrency: "INR",
+      priceUnit: "KG",
+      supportedSalesUnits: ["KG"],
+      isDirectCheckoutEnabled: true,
+      deliveryChargePaise: 10_000,
+      isFreeDelivery: false,
+    });
+    paymentMocks.razorpay.orders.create.mockResolvedValueOnce({
+      id: "order_withdelivery",
+      amount: 160_000,
+      currency: "INR",
+    });
+
+    const response = await createOrder(
+      request("/api/payments/orders", { productSlug: "copra", quantity: "1", unit: "kg" }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(paymentMocks.prisma.paymentOrder.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          unitPricePaise: 150_000,
+          subtotalPaise: 150_000,
+          deliveryChargePaise: 10_000,
+          deliveryTotalPaise: 10_000,
+          amountPaise: 160_000,
+        }),
+      }),
+    );
+    expect(paymentMocks.razorpay.orders.create).toHaveBeenCalledWith(
+      expect.objectContaining({ amount: 160_000, currency: "INR" }),
+    );
+  });
+
+  it("keeps direct checkout free when the product has free delivery", async () => {
+    getCheckoutProductBySlug.mockResolvedValueOnce({
+      ...sampleProduct,
+      isSample: false,
+      price: "1500.00",
+      priceCurrency: "INR",
+      priceUnit: "KG",
+      supportedSalesUnits: ["KG"],
+      isDirectCheckoutEnabled: true,
+      deliveryChargePaise: 0,
+      isFreeDelivery: true,
+    });
+    paymentMocks.razorpay.orders.create.mockResolvedValueOnce({
+      id: "order_freedelivery",
+      amount: 150_000,
+      currency: "INR",
+    });
+
+    const response = await createOrder(
+      request("/api/payments/orders", { productSlug: "copra", quantity: "1", unit: "kg" }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(paymentMocks.prisma.paymentOrder.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          deliveryChargePaise: 0,
+          deliveryTotalPaise: 0,
+          amountPaise: 150_000,
+        }),
+      }),
+    );
+  });
+
   it("creates a ₹35/kg Razorpay test order up to 300 kg and rejects 301 kg", async () => {
     vi.stubEnv("ENABLE_PAYMENT_TEST_DATA", "true");
     const underLimit = await createOrder(

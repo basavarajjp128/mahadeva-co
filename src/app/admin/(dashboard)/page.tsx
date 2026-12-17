@@ -146,6 +146,10 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
             <strong>Update a product</strong>
             <span>Names, descriptions, prices and grades</span>
           </Link>
+          <Link href="/admin/gallery/">
+            <strong>Manage gallery</strong>
+            <span>Upload photos and edit public gallery descriptions</span>
+          </Link>
           <Link href="/admin/inventory/">
             <strong>Adjust stock</strong>
             <span>Record what is on hand right now</span>

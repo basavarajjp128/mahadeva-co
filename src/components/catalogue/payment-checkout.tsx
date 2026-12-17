@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { useCommerceToast } from "@/components/commerce/commerce-toast";
 import { EnquiryLink } from "@/components/site/enquiry-link";
 import { Button } from "@/components/ui/button";
+import { formatPaise } from "@/lib/commerce-format";
 import { formatQuantity, validateQuantity } from "@/lib/quantity";
 import { TestPriceConverter } from "@/components/catalogue/test-price-converter";
 
@@ -44,6 +45,7 @@ export function PaymentCheckout({
   testDirectCheckoutAllowed = false,
   pricePerKgMinor,
   priceCurrency,
+  deliveryPerKgPaise = 0,
   directCheckoutMaxKg,
 }: {
   productSlug: string;
@@ -57,6 +59,8 @@ export function PaymentCheckout({
   testDirectCheckoutAllowed?: boolean;
   pricePerKgMinor?: number;
   priceCurrency?: string;
+  /** Effective delivery charge per kilogram in paise (0 means free delivery). */
+  deliveryPerKgPaise?: number;
   /** Admin-configured direct-checkout ceiling in kg. Falls back to 300 kg. */
   directCheckoutMaxKg?: number | null;
 }) {
@@ -81,6 +85,18 @@ export function PaymentCheckout({
   const overLimit = result.valid && result.kilograms > limitKg;
   const showAddToCart = Boolean(productId);
   const testPresetsKg = [25, 100, 299, 300, 500, 1_000, 5_000];
+  const effectiveDeliveryPaise = Math.max(0, deliveryPerKgPaise || 0);
+  const estimate =
+    result.valid && pricePerKgMinor
+      ? (() => {
+          const milliKg = Math.round(result.kilograms * 1000);
+          const subtotal = Math.floor((milliKg * pricePerKgMinor + 500) / 1000);
+          const delivery = Math.floor((milliKg * effectiveDeliveryPaise + 500) / 1000);
+          const total = subtotal + delivery;
+          if (![subtotal, delivery, total].every(Number.isSafeInteger)) return null;
+          return { subtotal, delivery, total };
+        })()
+      : null;
 
   // The button is rendered by the server before React attaches its click
   // handler. Keep it disabled until hydration so an early click cannot be a
@@ -248,6 +264,23 @@ export function PaymentCheckout({
     </p>
   ) : null;
 
+  const priceEstimate = estimate ? (
+    <dl aria-live="polite" className="payment-checkout__estimate">
+      <div>
+        <dt>Price ({formatQuantity(result.valid ? result.kilograms : 0)} kg)</dt>
+        <dd>{formatPaise(estimate.subtotal)}</dd>
+      </div>
+      <div>
+        <dt>Delivery</dt>
+        <dd>{estimate.delivery > 0 ? formatPaise(estimate.delivery) : "FREE"}</dd>
+      </div>
+      <div className="payment-checkout__estimate-total">
+        <dt>Total</dt>
+        <dd>{formatPaise(estimate.total)}</dd>
+      </div>
+    </dl>
+  ) : null;
+
   const quotationLink = overLimit ? (
     <EnquiryLink
       context={{
@@ -299,6 +332,7 @@ export function PaymentCheckout({
         </fieldset>
         {quantityFields}
         {quantityFeedback}
+        {priceEstimate}
         {overLimit ? (
           <p className="payment-checkout__bulk-note">
             Over {formatQuantity(limitKg)} kg must use the quotation flow. No direct checkout is
@@ -349,6 +383,7 @@ export function PaymentCheckout({
       ) : null}
       {quantityFields}
       {quantityFeedback}
+      {priceEstimate}
       {overLimit ? (
         <p className="payment-checkout__bulk-note">
           This quantity is above the {formatQuantity(limitKg)} kg direct-checkout limit. Request a

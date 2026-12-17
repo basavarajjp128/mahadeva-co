@@ -62,6 +62,8 @@ export async function createProductAction(
     imageAlt: stringValue(formData.get("imageAlt")),
     isActive: checkboxValue(formData.get("isActive")),
     isSample: checkboxValue(formData.get("isSample")),
+    deliveryCharge: stringValue(formData.get("deliveryCharge")) || "0",
+    isFreeDelivery: checkboxValue(formData.get("isFreeDelivery")),
     price: stringValue(formData.get("price")),
   });
 
@@ -100,7 +102,8 @@ export async function createProductAction(
     createdId = await getPrismaClient().$transaction(async (tx) => {
       const rows = await tx.$queryRaw<Array<{ id: string }>>`
         insert into public.products (
-          name, slug, category, category_id, description, image_path, image_alt, is_active, is_sample
+          name, slug, category, category_id, description, image_path, image_alt, is_active, is_sample,
+          delivery_charge, is_free_delivery
         )
         values (
           ${parsed.data.name},
@@ -111,7 +114,9 @@ export async function createProductAction(
           nullif(${imagePath}, ''),
           nullif(${parsed.data.imageAlt}, ''),
           ${parsed.data.isActive},
-          ${parsed.data.isSample}
+          ${parsed.data.isSample},
+          ${parsed.data.deliveryCharge}::numeric,
+          ${parsed.data.isFreeDelivery}
         )
         returning id
       `;
@@ -160,6 +165,8 @@ export async function updateProductAction(productId: string, formData: FormData)
     imageAlt: stringValue(formData.get("imageAlt")),
     isActive: checkboxValue(formData.get("isActive")),
     isSample: checkboxValue(formData.get("isSample")),
+    deliveryCharge: stringValue(formData.get("deliveryCharge")) || "0",
+    isFreeDelivery: checkboxValue(formData.get("isFreeDelivery")),
   });
 
   if (!parsed.success) {
@@ -206,6 +213,8 @@ export async function updateProductAction(productId: string, formData: FormData)
              image_alt = nullif(${parsed.data.imageAlt}, ''),
              is_active = ${parsed.data.isActive},
              is_sample = ${parsed.data.isSample},
+             delivery_charge = ${parsed.data.deliveryCharge}::numeric,
+             is_free_delivery = ${parsed.data.isFreeDelivery},
              updated_at = now()
        where id = ${productId}::uuid
     `;
