@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { RevealObserver } from "@/components/ui/reveal-observer";
 import { brand } from "@/config/brand";
 import "./globals.css";
 
@@ -15,10 +14,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body>
-        <RevealObserver />
-        {children}
-      </body>
+      <body>{children}</body>
     </html>
   );
 }

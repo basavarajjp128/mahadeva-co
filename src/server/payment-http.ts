@@ -4,11 +4,24 @@ import { MAX_PAYMENT_REQUEST_BYTES } from "@/server/payment-policy";
 
 export type BodyReadResult = { ok: true; text: string } | { ok: false; status: 400 | 413 | 415 };
 
+function isLoopbackHttp(origin: URL): boolean {
+  return (
+    origin.protocol === "http:" &&
+    ["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname)
+  );
+}
+
 export function requestHasAllowedOrigin(request: Request, expectedOrigin: string): boolean {
   const origin = request.headers.get("origin");
   if (!origin || request.headers.get("sec-fetch-site") === "cross-site") return false;
   try {
-    return new URL(origin).origin === new URL(expectedOrigin).origin;
+    const actual = new URL(origin);
+    const expected = new URL(expectedOrigin);
+    if (actual.origin === expected.origin) return true;
+    // Browsers treat localhost and 127.0.0.1 as separate origins, so a local
+    // dev server opened on one host must still be accepted when APP_ORIGIN
+    // names the other. Only same-port loopback aliases are interchangeable.
+    return isLoopbackHttp(actual) && isLoopbackHttp(expected) && actual.port === expected.port;
   } catch {
     return false;
   }

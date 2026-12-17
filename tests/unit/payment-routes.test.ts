@@ -113,6 +113,41 @@ describe("payment route boundaries", () => {
     expect(tamperedTotal.status).toBe(400);
   });
 
+  it("accepts loopback aliases on the same port but rejects another port", async () => {
+    getCheckoutProductBySlug.mockResolvedValue({
+      ...sampleProduct,
+      isSample: false,
+      price: "40.00",
+      priceCurrency: "INR",
+      priceUnit: "KG",
+      supportedSalesUnits: ["KG"],
+      isDirectCheckoutEnabled: true,
+    });
+    paymentMocks.razorpay.orders.create.mockResolvedValue({
+      id: "order_loopback",
+      amount: 8_000,
+      currency: "INR",
+    });
+
+    const alias = await createOrder(
+      request(
+        "/api/payments/orders",
+        { productSlug: "copra", quantity: "2", unit: "kg" },
+        "http://127.0.0.1:3000",
+      ),
+    );
+    expect(alias.status).toBe(200);
+
+    const wrongPort = await createOrder(
+      request(
+        "/api/payments/orders",
+        { productSlug: "copra", quantity: "2", unit: "kg" },
+        "http://127.0.0.1:4000",
+      ),
+    );
+    expect(wrongPort.status).toBe(403);
+  });
+
   it("fails closed while the sample catalogue has no verified prices", async () => {
     const response = await createOrder(
       request("/api/payments/orders", { productSlug: "copra", quantity: "2", unit: "kg" }),
